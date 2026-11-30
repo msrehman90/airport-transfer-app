@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { Menu, Phone, X } from "lucide-react";
 import { BRAND } from "@/lib/config";
+import { Logo } from "./Logo";
 import { ButtonLink, cn } from "./ui";
 
 const NAV = [
@@ -24,13 +25,7 @@ export function SiteHeader() {
     <header className="sticky top-0 z-40 border-b border-line/70 bg-white/95 backdrop-blur-md">
       <div className="container-lux flex h-16 items-center justify-between gap-4">
         <Link href="/" className="flex items-center gap-3" onClick={() => setOpen(false)}>
-          <span className="grid h-9 w-9 place-items-center rounded-full bg-brand font-serif text-lg text-white">
-            {BRAND.name.charAt(0)}
-          </span>
-          <span className="leading-tight">
-            <span className="metal-text block font-serif text-lg tracking-wide">{BRAND.shortName}</span>
-            <span className="block text-[10px] uppercase tracking-[0.28em] text-muted">Chauffeured</span>
-          </span>
+          <Logo size="sm" />
         </Link>
 
         {!isApp && (

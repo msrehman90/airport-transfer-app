@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { AIRPORTS, BRAND } from "@/lib/config";
+import { Logo } from "./Logo";
 
 export function SiteFooter() {
   return (
     <footer className="border-t border-line bg-ink-2">
       <div className="container-lux grid gap-10 py-14 md:grid-cols-4">
         <div className="md:col-span-2">
-          <p className="font-serif text-2xl text-ivory">{BRAND.name}</p>
+          <Logo size="md" />
           <p className="mt-3 max-w-md text-sm text-ivory-dim">{BRAND.tagline}</p>
           <p className="mt-4 text-sm text-muted">{BRAND.serviceArea}</p>
         </div>

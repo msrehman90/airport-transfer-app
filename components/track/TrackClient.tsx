@@ -184,7 +184,7 @@ export function TrackClient() {
         {error && <Alert tone="error">{error}</Alert>}
         {!LIVE_DATA && (
           <p className="text-xs text-muted">
-            Demo: try <span className="font-mono text-ivory-dim">PR-DEMO01</span> with <span className="text-ivory-dim">avery@example.com</span>.
+            Demo: try <span className="font-mono text-ivory-dim">ZE-DEMO01</span> with <span className="text-ivory-dim">avery@example.com</span>.
           </p>
         )}
       </form>

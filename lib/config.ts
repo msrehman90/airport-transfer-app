@@ -8,13 +8,16 @@
  */
 
 export const BRAND = {
-  /** Prefix for booking references, e.g. PR-7K4QX2. */
-  refPrefix: "PR",
-  name: "Premium Rentals",
-  shortName: "Premium Rentals",
+  /** Prefix for booking references, e.g. ZE-7K4QX2. */
+  refPrefix: "ZE",
+  name: "Zuzu Express",
+  shortName: "Zuzu Express",
+  /** Logo text: big lowercase word + letter-spaced sub-line. */
+  wordmark: "zuzu",
+  wordmarkSub: "Express",
   tagline: "Flat-rate luxury airport transfers across the DC, Maryland & Virginia region.",
   phone: "+1 (571) 241-0295",
-  email: "reservations@premiumrentals.example",
+  email: "reservations@zuzuexpress.example",
   serviceArea: "Washington DC · Northern Virginia · Maryland",
 } as const;
 

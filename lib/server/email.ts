@@ -79,7 +79,7 @@ function layout(title: string, intro: string, rows: [string, string][], lineItem
   const html = `<!doctype html><html><body style="margin:0;background:#f4f6f9;font-family:Arial,Helvetica,sans-serif;color:#0b1f3a">
 <table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f6f9;padding:24px 0"><tr><td align="center">
 <table width="600" cellpadding="0" cellspacing="0" style="background:#ffffff;border:1px solid #e3e8ef;border-radius:12px;padding:32px">
-<tr><td style="font-size:12px;letter-spacing:3px;color:#047857;text-transform:uppercase">${escapeHtml(BRAND.name)}</td></tr>
+<tr><td style="font-family:Inter,Helvetica Neue,Arial,sans-serif;color:#142d29"><span style="font-size:30px;font-weight:800;letter-spacing:-1px">${escapeHtml(BRAND.wordmark)}</span><br><span style="font-size:9px;letter-spacing:4px;text-transform:uppercase">${escapeHtml(BRAND.wordmarkSub)}</span></td></tr>
 <tr><td style="font-size:24px;padding:12px 0 8px;color:#0b1f3a">${escapeHtml(title)}</td></tr>
 <tr><td style="font-size:14px;color:#3f4d63;padding-bottom:20px">${escapeHtml(intro)}</td></tr>
 <tr><td><table width="100%" cellpadding="6" style="font-size:14px;border-collapse:collapse">
