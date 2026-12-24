@@ -998,7 +998,7 @@ function BookingDone({ done }: { done: { kind: "paid" | "quote"; booking: Bookin
         )}
       </div>
       <p className="mt-6 text-xs text-muted">
-        Need help? <Link href="/#faq" className="text-brand hover:underline">Read the FAQ</Link> or call dispatch any time.
+        Need help? <Link href="/faq" className="text-brand hover:underline">Read the FAQ</Link> or call dispatch any time.
       </p>
     </motion.div>
   );

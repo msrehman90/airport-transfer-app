@@ -2,92 +2,95 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
-import { Menu, Phone, X } from "lucide-react";
+import { motion } from "framer-motion";
+import { useEffect, useRef } from "react";
+import { Phone } from "lucide-react";
 import { BRAND } from "@/lib/config";
 import { Logo } from "./Logo";
 import { ButtonLink, cn } from "./ui";
 
 const NAV = [
-  { href: "/#fleet", label: "Fleet" },
-  { href: "/#rates", label: "Flat Rates" },
-  { href: "/#services", label: "Services" },
-  { href: "/#faq", label: "FAQ" },
-  { href: "/track", label: "Manage Booking" },
+  { href: "/", label: "Home" },
+  { href: "/fleet", label: "Fleet" },
+  { href: "/rates", label: "Rates" },
+  { href: "/services", label: "Services" },
+  { href: "/faq", label: "FAQ" },
+  { href: "/track", label: "Manage booking" },
 ];
 
+function isActive(pathname: string, href: string) {
+  return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
+}
+
 export function SiteHeader() {
-  const [open, setOpen] = useState(false);
   const pathname = usePathname();
   const isApp = pathname.startsWith("/admin") || pathname.startsWith("/driver");
+  const mobileNav = useRef<HTMLElement>(null);
+
+  // On phones the tabs scroll sideways; keep the current one in view.
+  useEffect(() => {
+    const nav = mobileNav.current;
+    const current = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (nav && current) nav.scrollTo({ left: current.offsetLeft - nav.clientWidth / 2 + current.clientWidth / 2, behavior: "smooth" });
+  }, [pathname]);
+
+  const links = (group: string) =>
+    NAV.map((item) => {
+      const active = isActive(pathname, item.href);
+      return (
+        <Link
+          key={item.href}
+          href={item.href}
+          aria-current={active ? "page" : undefined}
+          className={cn(
+            "relative flex h-full shrink-0 items-center whitespace-nowrap px-3.5 text-sm transition-colors",
+            active ? "font-semibold text-ivory" : "text-ivory-dim hover:text-ivory",
+          )}
+        >
+          {item.label}
+          {active && (
+            <motion.span
+              layoutId={`nav-${group}`}
+              className="absolute inset-x-3 bottom-0 h-[3px] rounded-t-full bg-brand-light"
+              transition={{ type: "spring", stiffness: 420, damping: 36 }}
+            />
+          )}
+        </Link>
+      );
+    });
 
   return (
     <header className="sticky top-0 z-40 border-b border-line/70 bg-white/95 backdrop-blur-md">
       <div className="container-lux flex h-16 items-center justify-between gap-4">
-        <Link href="/" className="flex items-center gap-3" onClick={() => setOpen(false)}>
+        <Link href="/" className="flex items-center gap-3" aria-label="Home">
           <Logo size="sm" />
         </Link>
 
         {!isApp && (
-          <nav className="hidden items-center gap-1 lg:flex" aria-label="Main">
-            {NAV.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={cn(
-                  "rounded-full px-3.5 py-2 text-sm text-ivory-dim transition-colors hover:text-ivory",
-                  pathname === item.href && "text-brand",
-                )}
-              >
-                {item.label}
-              </Link>
-            ))}
+          <nav className="hidden h-full items-center lg:flex" aria-label="Main">
+            {links("desktop")}
           </nav>
         )}
 
         <div className="flex items-center gap-2">
           <a
             href={`tel:${BRAND.phone.replace(/[^+\d]/g, "")}`}
-            className="hidden items-center gap-2 rounded-full px-3 py-2 text-sm text-ivory-dim hover:text-brand md:flex"
+            aria-label={`Call ${BRAND.phone}`}
+            className="flex items-center gap-2 rounded-full px-3 py-2 text-sm text-ivory-dim hover:text-brand"
           >
-            <Phone className="h-4 w-4" /> {BRAND.phone}
+            <Phone className="h-4 w-4" /> <span className="hidden md:inline">{BRAND.phone}</span>
           </a>
           {!isApp && (
-            <ButtonLink href="/book" size="sm" className="hidden sm:inline-flex">
-              Book a Ride
+            <ButtonLink href="/book" size="sm">
+              Book a ride
             </ButtonLink>
-          )}
-          {!isApp && (
-            <button
-              type="button"
-              className="rounded-full p-2 text-ivory lg:hidden"
-              aria-label={open ? "Close menu" : "Open menu"}
-              aria-expanded={open}
-              onClick={() => setOpen((v) => !v)}
-            >
-              {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-            </button>
           )}
         </div>
       </div>
 
-      {open && !isApp && (
-        <nav className="border-t border-line bg-ink lg:hidden" aria-label="Mobile">
-          <div className="container-lux flex flex-col py-3">
-            {NAV.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => setOpen(false)}
-                className="rounded-lg px-2 py-3 text-ivory-dim hover:text-brand"
-              >
-                {item.label}
-              </Link>
-            ))}
-            <ButtonLink href="/book" className="mt-2" onClick={() => setOpen(false)}>
-              Book a Ride
-            </ButtonLink>
-          </div>
+      {!isApp && (
+        <nav ref={mobileNav} className="no-scrollbar relative flex h-11 overflow-x-auto border-t border-line/70 px-2 lg:hidden" aria-label="Main">
+          {links("mobile")}
         </nav>
       )}
     </header>

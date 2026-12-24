@@ -1,13 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, Clock, MapPin, PlaneLanding, PlaneTakeoff, Route } from "lucide-react";
 import { AIRPORTS, CITY_ZONES, VEHICLE_CATEGORIES, VEHICLE_CLASSES, type VehicleSlug } from "@/lib/config";
 import { fetchQuote } from "@/lib/client/api";
-import { formatUSD, type ServiceType } from "@/lib/pricing";
+import type { ServiceType } from "@/lib/pricing";
 import type { QuoteResult } from "@/lib/types";
 import { OTHER_ZONE } from "@/lib/validation";
+import { AnimatedFare } from "../motion/AnimatedFare";
 import { Alert, Button, Field, cn } from "../ui";
 
 const TABS: { id: ServiceType; label: string; icon: typeof PlaneTakeoff }[] = [
@@ -17,11 +18,23 @@ const TABS: { id: ServiceType; label: string; icon: typeof PlaneTakeoff }[] = [
   { id: "point_to_point", label: "Point to Point", icon: Route },
 ];
 
-export function QuoteWidget() {
+/** Instant quote form. The route is owned by the parent so the map can change it too. */
+export function QuoteWidget({
+  airport,
+  zone,
+  service,
+  onAirport: setAirport,
+  onZone: setZone,
+  onService: setService,
+}: {
+  airport: string;
+  zone: string;
+  service: ServiceType;
+  onAirport: (code: string) => void;
+  onZone: (slug: string) => void;
+  onService: (service: ServiceType) => void;
+}) {
   const router = useRouter();
-  const [service, setService] = useState<ServiceType>("to_airport");
-  const [airport, setAirport] = useState<string>("DCA");
-  const [zone, setZone] = useState<string>("dc_downtown");
   const [address, setAddress] = useState("");
   const [pickup, setPickup] = useState("");
   const [dropoff, setDropoff] = useState("");
@@ -33,13 +46,20 @@ export function QuoteWidget() {
 
   const isAirport = service === "to_airport" || service === "from_airport";
 
+  // Flat-rate trips need no address, so the fare can update on every change.
+  const instant = isAirport && zone !== OTHER_ZONE;
+  const latest = useRef(0);
+
   function reset() {
+    if (instant) return;
+    latest.current++;
     setQuote(null);
     setError(null);
+    setLoading(false);
   }
 
-  async function getQuote(e: React.FormEvent) {
-    e.preventDefault();
+  const getQuote = useCallback(async () => {
+    const id = ++latest.current;
     setLoading(true);
     setError(null);
     try {
@@ -57,14 +77,33 @@ export function QuoteWidget() {
         meetAndGreet: false,
         childSeats: 0,
       });
-      setQuote(q);
+      if (id === latest.current) setQuote(q);
     } catch (err) {
+      if (id !== latest.current) return;
       setQuote(null);
       setError((err as Error).message);
     } finally {
-      setLoading(false);
+      if (id === latest.current) setLoading(false);
     }
-  }
+  }, [service, vehicle, isAirport, airport, zone, address, pickup, dropoff, hours]);
+
+  // Any other trip clears the fare until the visitor asks for a quote.
+  const quoteKey = instant ? [service, airport, zone, vehicle].join("|") : null;
+  const run = useRef(getQuote);
+  useEffect(() => {
+    run.current = getQuote;
+  }, [getQuote]);
+  useEffect(() => {
+    if (quoteKey === null) {
+      latest.current++;
+      setQuote(null);
+      setError(null);
+      setLoading(false);
+      return;
+    }
+    const timer = setTimeout(() => run.current(), 150);
+    return () => clearTimeout(timer);
+  }, [quoteKey]);
 
   function continueToBooking() {
     const params = new URLSearchParams({ service, vehicle });
@@ -108,7 +147,13 @@ export function QuoteWidget() {
         ))}
       </div>
 
-      <form onSubmit={getQuote} className="space-y-4">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          getQuote();
+        }}
+        className="space-y-4"
+      >
         {isAirport && (
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label={service === "to_airport" ? "Drop-off at" : "Pickup at"} htmlFor="qw-airport">
@@ -175,7 +220,11 @@ export function QuoteWidget() {
                 className="input-lux"
                 placeholder="Hotel, office or home"
                 value={pickup}
-                onChange={(e) => setPickup(e.target.value)}
+                onChange={(e) => {
+                  setPickup(e.target.value);
+                  reset();
+                }}
+                required
               />
             </Field>
             <Field label="Hours" htmlFor="qw-hours">
@@ -254,19 +303,19 @@ export function QuoteWidget() {
         {error && <Alert tone="error">{error}</Alert>}
 
         {quote ? (
-          <div className="flex flex-col gap-4 rounded-xl border border-brand/40 bg-brand/[0.06] p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-4 rounded-xl border border-brand/40 bg-brand/[0.06] p-4 sm:flex-row sm:items-center sm:justify-between" aria-live="polite" aria-busy={loading}>
             <div>
-              <p className="text-xs uppercase tracking-wider text-ivory-dim">
+              <p className="text-sm text-ivory-dim">
                 {quote.breakdown.pricingMethod === "flat_rate"
-                  ? "All-inclusive flat rate"
+                  ? "Flat rate"
                   : quote.breakdown.pricingMethod === "hourly"
-                    ? `${quote.billableHours} hour minimum applies`
+                    ? `${quote.billableHours} hours`
                     : `${quote.distanceMiles} miles`}
               </p>
-              <p className="font-serif text-4xl text-brand">{formatUSD(quote.breakdown.totalFare)}</p>
-              <p className="text-xs text-muted">One way · no surge pricing, ever</p>
+              <AnimatedFare value={quote.breakdown.totalFare} className="block font-serif text-4xl text-brand" />
+              <p className="text-xs text-muted">{service === "hourly" ? "Includes 25 miles an hour" : "One way, no surge pricing"}</p>
             </div>
-            <Button type="button" size="lg" onClick={continueToBooking}>
+            <Button type="button" size="lg" onClick={continueToBooking} disabled={loading}>
               Book this ride <ArrowRight className="h-4 w-4" />
             </Button>
           </div>

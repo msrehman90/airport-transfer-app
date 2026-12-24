@@ -8,7 +8,11 @@ It runs with **zero API keys** in Demo Mode: bookings are stored in the browser 
 
 | Area | What it does |
 | --- | --- |
-| `/` | Landing page with instant-quote widget, fleet carousel, flat-rate table, service highlights and FAQ |
+| `/` | Live quote form linked to an animated service-area map, plus the most-booked vehicles |
+| `/fleet` | Vehicle showcase with category tabs, swipe and a scrollable picker |
+| `/rates` | Airport tabs, map and scrollable flat-rate list |
+| `/services` | Service tabs and an interactive flight-delay demo |
+| `/faq` | Searchable questions by topic |
 | `/book` | 4-step booking: Trip Details → Vehicle & Extras → Contact & Flight → Review & Pay (Stripe or "Email me this quote") |
 | `/track` | Booking lookup by reference + email/phone, live status timeline, driver details, flight status, pay-later and 24-hour cancellation |
 | `/admin` | Passcode-protected dispatch dashboard: filters, search, assign driver/vehicle, change status, override final fare, CSV export, add drivers, edit flat rates |

@@ -10,6 +10,13 @@ export function SiteFooter() {
           <Logo size="md" />
           <p className="mt-3 max-w-md text-sm text-ivory-dim">{BRAND.tagline}</p>
           <p className="mt-4 text-sm text-muted">{BRAND.serviceArea}</p>
+          <nav aria-label="Footer" className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-sm font-medium">
+            <Link href="/fleet" className="hover:text-brand-light">Fleet</Link>
+            <Link href="/rates" className="hover:text-brand-light">Rates</Link>
+            <Link href="/services" className="hover:text-brand-light">Services</Link>
+            <Link href="/faq" className="hover:text-brand-light">FAQ</Link>
+            <Link href="/book" className="hover:text-brand-light">Book a ride</Link>
+          </nav>
         </div>
         <div>
           <p className="eyebrow">Airports & Stations</p>
