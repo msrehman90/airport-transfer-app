@@ -20,7 +20,7 @@ function authorised(request: Request): boolean {
 }
 
 /**
- * GET /api/cron/flight-status — run every 15 minutes by Vercel Cron.
+ * GET /api/cron/flight-status — run every 15 minutes by a Cloudflare Cron Trigger (custom-worker.ts) or Vercel Cron.
  * Checks inbound flights for pickups in the next 6 hours and moves the pickup
  * time when the arrival estimate shifts by more than 10 minutes.
  */

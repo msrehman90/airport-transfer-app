@@ -124,7 +124,19 @@ git push -u origin main
 
 `.env.local` is git-ignored. Never commit real keys.
 
-## Deploy to Vercel
+## Deploy to Cloudflare (ridezuzu.com)
+
+The app runs on Cloudflare Workers through the OpenNext adapter. Every push to `main` is built and deployed by Workers Builds.
+
+1. In the Cloudflare dashboard open **Workers & Pages → Create application**, connect GitHub and choose this repository.
+2. Project name `ridezuzu` (it must match `name` in `wrangler.jsonc`), build command `npx opennextjs-cloudflare build`, deploy command `npx opennextjs-cloudflare deploy`, production branch `main`.
+3. The first deploy attaches `ridezuzu.com` and `www.ridezuzu.com` (DNS and SSL included).
+4. Going from Demo Mode to live: add `NEXT_PUBLIC_*` values as **build** variables *and* runtime variables, and the secret keys as runtime **secrets**. `ADMIN_PASSCODE` and `DRIVER_PASSCODE` are required once Supabase is connected: the demo passcodes are rejected.
+5. Set `CRON_SECRET` to turn on the 15-minute flight check (`custom-worker.ts`).
+
+Test the Workers build locally with `npm run cf:preview`.
+
+## Deploy to Vercel (alternative)
 
 1. Go to https://vercel.com/new and import the GitHub repository (framework is detected as Next.js).
 2. Add the environment variables from `.env.example` under **Settings → Environment Variables**. Set `NEXT_PUBLIC_SITE_URL` to your production URL.

@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ridezuzu",
+  "main": "./custom-worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "ridezuzu" }],
+  // Cloudflare creates the DNS records and SSL certificates for these on deploy.
+  "routes": [
+    { "pattern": "ridezuzu.com", "custom_domain": true },
+    { "pattern": "www.ridezuzu.com", "custom_domain": true }
+  ],
+  // Flight-delay check (see custom-worker.ts).
+  "triggers": { "crons": ["*/15 * * * *"] },
+  // Keep variables that were added in the Cloudflare dashboard.
+  "keep_vars": true,
+  "observability": { "enabled": true }
+}

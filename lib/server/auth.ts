@@ -60,6 +60,9 @@ export async function requireRole(role: Role): Promise<Session | null> {
 }
 
 export function checkPasscode(role: Role, passcode: string): boolean {
+  // The demo passcodes are public (they are in this repository), so never accept them for real customer data.
+  const configured = role === "admin" ? process.env.ADMIN_PASSCODE : process.env.DRIVER_PASSCODE;
+  if (serverEnv.supabaseReady() && (!configured?.trim() || configured === "admin123" || configured === "driver123")) return false;
   const expected = role === "admin" ? serverEnv.adminPasscode() : serverEnv.driverPasscode();
   return safeEqual(passcode, expected);
 }

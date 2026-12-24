@@ -17,7 +17,7 @@ export const BRAND = {
   wordmarkSub: "Express",
   tagline: "Flat-rate luxury airport transfers across the DC, Maryland & Virginia region.",
   phone: "+1 (571) 241-0295",
-  email: "reservations@zuzuexpress.example",
+  email: "reservations@ridezuzu.com",
   serviceArea: "Washington DC · Northern Virginia · Maryland",
 } as const;
 

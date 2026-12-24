@@ -19,8 +19,7 @@ export function DemoBanner() {
       <div className="container-lux flex items-center gap-3 py-2">
         <FlaskConical className="h-3.5 w-3.5 shrink-0 text-brand" aria-hidden />
         <p className="flex-1">
-          <span className="font-semibold text-brand">Demo Mode</span> · bookings are saved in this browser with {payments}.
-          Prices are still calculated on the server. Admin: <code className="text-ivory">admin123</code> · Driver:{" "}
+          <span className="font-semibold text-brand">Demo Mode</span> · <strong className="text-ivory">this is a preview, so no car will be dispatched.</strong> Bookings stay in this browser with {payments}. Admin: <code className="text-ivory">admin123</code> · Driver:{" "}
           <code className="text-ivory">driver123</code>
         </p>
         <button
