@@ -8,13 +8,12 @@
  */
 
 export const BRAND = {
-  /** Prefix for booking references, e.g. ZE-7K4QX2. */
-  refPrefix: "ZE",
-  name: "Zuzu Express",
-  shortName: "Zuzu Express",
-  /** Logo text: big lowercase word + letter-spaced sub-line. */
-  wordmark: "zuzu",
-  wordmarkSub: "Express",
+  /** Prefix for booking references, e.g. RZ-7K4QX2. */
+  refPrefix: "RZ",
+  name: "RideZuzu",
+  shortName: "RideZuzu",
+  /** Logo text, always lowercase. */
+  wordmark: "ridezuzu",
   tagline: "Flat-rate luxury airport transfers across the DC, Maryland & Virginia region.",
   phone: "+1 (571) 241-0295",
   email: "reservations@ridezuzu.com",
