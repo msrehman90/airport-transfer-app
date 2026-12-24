@@ -2,22 +2,17 @@
 
 import { publicEnv } from "../env";
 import { evaluateCancellation, type CancellationDecision } from "../policy";
-import type { Booking, BookingStatus, BookingView, Driver, FlatRate, FleetVehicle, FlightStatusResult, QuoteResult, VehicleClass } from "../types";
+import type { Account, AccountRole, Booking, BookingStatus, BookingView, Driver, DriverRide, FlatRate, FleetVehicle, FlightStatusResult, QuoteResult, VehicleClass } from "../types";
 import { contactMatches, type BookingInput, type TripInput } from "../validation";
 import {
-  demoAddDriver,
   demoCatalog,
   demoFindByRef,
-  demoFlatRateOverrides,
   demoInsertBooking,
-  demoListBookings,
-  demoSetFlatRate,
   demoUpdateBooking,
-  loadDemoDB,
 } from "./demo-store";
 
-/** True when bookings are stored in Supabase; false = LocalStorage Demo Mode. */
-export const LIVE_DATA = publicEnv.supabaseEnabled;
+/** True when bookings are stored in the database; false = LocalStorage demo. */
+export const LIVE_DATA = publicEnv.liveData;
 
 export class ApiError extends Error {
   status: number;
@@ -62,7 +57,7 @@ export async function fetchCatalog(): Promise<Catalog> {
 export async function fetchQuote(trip: TripInput): Promise<QuoteResult> {
   const data = await request<{ quote: QuoteResult }>("/api/quote", {
     method: "POST",
-    body: JSON.stringify({ trip, demoFlatRateOverrides: LIVE_DATA ? null : demoFlatRateOverrides() }),
+    body: JSON.stringify({ trip }),
   });
   return data.quote;
 }
@@ -72,7 +67,7 @@ export async function fetchQuote(trip: TripInput): Promise<QuoteResult> {
 export async function createBooking(input: BookingInput): Promise<{ booking: Booking; quote: QuoteResult; emailed: boolean }> {
   const data = await request<{ booking: Booking; quote: QuoteResult; emailed?: boolean; demo: boolean }>("/api/bookings", {
     method: "POST",
-    body: JSON.stringify({ booking: input, demoFlatRateOverrides: LIVE_DATA ? null : demoFlatRateOverrides() }),
+    body: JSON.stringify({ booking: input }),
   });
   if (data.demo) demoInsertBooking(data.booking);
   return { booking: data.booking, quote: data.quote, emailed: Boolean(data.emailed) };
@@ -173,28 +168,39 @@ export function applyDemoFlightUpdate(bookingId: string, flightStatus: string, a
 /* ----------------------------------- Auth ---------------------------------- */
 
 export interface SessionInfo {
-  role: "admin" | "driver";
-  driverId: string | null;
+  id: string;
+  role: AccountRole;
+  fullName: string;
 }
 
 export async function getSession(): Promise<SessionInfo | null> {
-  const data = await request<{ session: SessionInfo | null }>("/api/auth");
-  return data.session;
+  return (await request<{ session: SessionInfo | null }>("/api/auth")).session;
 }
 
-export async function login(
-  role: "admin" | "driver",
-  passcode: string,
-  driverId?: string,
-): Promise<{ session?: SessionInfo; needsDriver?: boolean; drivers?: { id: string; fullName: string }[] | null }> {
-  return request("/api/auth", { method: "POST", body: JSON.stringify({ role, passcode, driverId }) });
+export async function login(email: string, password: string): Promise<SessionInfo> {
+  return (await request<{ session: SessionInfo }>("/api/auth", { method: "POST", body: JSON.stringify({ email, password }) })).session;
+}
+
+export async function signup(input: {
+  role: "driver" | "staff";
+  fullName: string;
+  email: string;
+  phone: string;
+  licenseNumber: string;
+  password: string;
+}): Promise<void> {
+  await request("/api/auth/signup", { method: "POST", body: JSON.stringify(input) });
+}
+
+export async function resetPassword(token: string, password: string): Promise<void> {
+  await request("/api/auth/reset", { method: "POST", body: JSON.stringify({ token, password }) });
 }
 
 export async function logout(): Promise<void> {
   await request("/api/auth", { method: "DELETE" });
 }
 
-/* ---------------------------------- Admin ---------------------------------- */
+/* --------------------------------- Dispatch -------------------------------- */
 
 export interface AdminData {
   bookings: BookingView[];
@@ -204,14 +210,7 @@ export interface AdminData {
   flatRates: FlatRate[];
 }
 
-export async function fetchAdminData(): Promise<AdminData> {
-  if (!LIVE_DATA) {
-    const db = loadDemoDB();
-    const catalog = demoCatalog();
-    return { bookings: demoListBookings(), drivers: db.drivers, vehicles: db.vehicles, ...catalog };
-  }
-  return request<AdminData>("/api/admin/data");
-}
+export const fetchAdminData = () => request<AdminData>("/api/admin/data");
 
 export interface AdminBookingPatch {
   status?: BookingStatus;
@@ -222,89 +221,39 @@ export interface AdminBookingPatch {
 }
 
 export async function adminUpdateBooking(id: string, patch: AdminBookingPatch): Promise<BookingView> {
-  if (!LIVE_DATA) {
-    const db = loadDemoDB();
-    const existing = db.bookings.find((b) => b.id === id);
-    if (!existing) throw new ApiError("Booking not found.", 404);
-    if (existing.paymentStatus === "paid" && patch.finalFare != null && patch.finalFare !== existing.finalFare) {
-      throw new ApiError("This booking is already paid; refund or charge the difference in Stripe.", 409);
-    }
-    const next: Partial<Booking> = { ...patch };
-    if (patch.driverId && !patch.status && (existing.status === "confirmed" || existing.status === "pending")) {
-      next.status = "assigned";
-    }
-    const updated = demoUpdateBooking(id, next);
-    if (!updated) throw new ApiError("Booking not found.", 404);
-    return updated;
-  }
-  const data = await request<{ booking: BookingView }>(`/api/admin/bookings/${id}`, {
-    method: "PATCH",
-    body: JSON.stringify(patch),
-  });
-  return data.booking;
+  return (await request<{ booking: BookingView }>(`/api/admin/bookings/${id}`, { method: "PATCH", body: JSON.stringify(patch) })).booking;
 }
 
-export async function adminAddDriver(input: { fullName: string; phone: string; email: string; licenseNumber: string }): Promise<Driver> {
-  if (!LIVE_DATA) {
-    return demoAddDriver({
-      fullName: input.fullName,
-      phone: input.phone,
-      email: input.email || null,
-      licenseNumber: input.licenseNumber || null,
-    });
-  }
-  const data = await request<{ driver: Driver }>("/api/admin/drivers", { method: "POST", body: JSON.stringify(input) });
-  return data.driver;
+export async function adminAddVehicle(input: { vehicleSlug: string; makeModel: string; plateNumber: string; year: number; driverId: string | null }): Promise<void> {
+  await request("/api/admin/vehicles", { method: "POST", body: JSON.stringify(input) });
 }
 
-export async function adminSaveFlatRate(rate: {
-  airportCode: string;
-  cityZone: string;
-  vehicleClassId: string;
-  vehicleSlug: string;
-  oneWayFare: number;
-}): Promise<void> {
-  if (!LIVE_DATA) {
-    demoSetFlatRate(`${rate.airportCode}|${rate.cityZone}|${rate.vehicleSlug}`, rate.oneWayFare);
-    return;
-  }
-  await request("/api/admin/flat-rates", {
-    method: "PUT",
-    body: JSON.stringify({
-      airportCode: rate.airportCode,
-      cityZone: rate.cityZone,
-      vehicleClassId: rate.vehicleClassId,
-      oneWayFare: rate.oneWayFare,
-    }),
-  });
+export async function adminSaveFlatRate(rate: { airportCode: string; cityZone: string; vehicleSlug: string; oneWayFare: number }): Promise<void> {
+  await request("/api/admin/flat-rates", { method: "PUT", body: JSON.stringify(rate) });
+}
+
+/* ---------------------------- Accounts (owner only) ------------------------- */
+
+export type AccountAction = "approve" | "decline" | "disable" | "reset";
+
+export async function fetchAccounts(): Promise<Account[]> {
+  return (await request<{ accounts: Account[] }>("/api/admin/accounts")).accounts;
+}
+
+export async function updateAccount(id: string, action: AccountAction): Promise<{ link?: string }> {
+  return request(`/api/admin/accounts/${id}`, { method: "POST", body: JSON.stringify({ action }) });
 }
 
 /* ---------------------------------- Driver --------------------------------- */
 
-export async function fetchDriverRides(driverId: string): Promise<{ driver: Driver; rides: BookingView[] }> {
-  if (!LIVE_DATA) {
-    const db = loadDemoDB();
-    const driver = db.drivers.find((d) => d.id === driverId);
-    if (!driver) throw new ApiError("Driver not found.", 404);
-    const rides = demoListBookings().filter((b) => b.driverId === driverId && b.status !== "cancelled");
-    return { driver, rides };
-  }
-  return request("/api/driver/rides");
+export async function fetchDriverRides(): Promise<DriverRide[]> {
+  return (await request<{ rides: DriverRide[] }>("/api/driver/rides")).rides;
 }
 
-export async function driverUpdateRide(ride: BookingView, status: BookingStatus): Promise<BookingView> {
-  if (!LIVE_DATA) {
-    const updated = demoUpdateBooking(ride.id, { status });
-    if (!updated) throw new ApiError("Ride not found.", 404);
-    return updated;
-  }
-  const data = await request<{ ride: BookingView }>(`/api/driver/rides/${ride.id}`, {
-    method: "PATCH",
-    body: JSON.stringify({ status }),
-  });
-  return data.ride;
+export async function fetchDriverRide(id: string): Promise<DriverRide> {
+  return (await request<{ ride: DriverRide }>(`/api/driver/rides/${encodeURIComponent(id)}`)).ride;
 }
 
-export function demoDrivers(): Driver[] {
-  return loadDemoDB().drivers;
+export async function driverUpdateRide(id: string, status: BookingStatus): Promise<DriverRide> {
+  return (await request<{ ride: DriverRide }>(`/api/driver/rides/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status }) })).ride;
 }

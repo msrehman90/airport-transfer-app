@@ -1,6 +1,6 @@
 import "server-only";
 import { generateBookingRef, generateId } from "../booking-ref";
-import type { Booking, QuoteResult } from "../types";
+import type { Booking, BookingView, DriverRide, QuoteResult } from "../types";
 import { OTHER_ZONE, type BookingInput } from "../validation";
 
 /** Builds a new Booking record from validated input and a server-computed quote. */
@@ -47,6 +47,24 @@ export function buildBooking(input: BookingInput, quote: QuoteResult): Booking {
     cancelledAt: null,
     createdAt: new Date().toISOString(),
   };
+}
+
+/** What a driver sees: no fares, payment details or customer email, and no phone once the ride is over. */
+export function driverRide(b: BookingView): DriverRide {
+  /* eslint-disable @typescript-eslint/no-unused-vars */
+  const {
+    customerEmail,
+    estimatedFare,
+    finalFare,
+    refundAmount,
+    stripePaymentIntentId,
+    paymentStatus,
+    pricingMethod,
+    isQuote,
+    ...ride
+  } = b;
+  /* eslint-enable @typescript-eslint/no-unused-vars */
+  return { ...ride, customerPhone: b.status === "completed" ? null : b.customerPhone };
 }
 
 /** Customer-safe projection of a booking (no internal payment ids). */

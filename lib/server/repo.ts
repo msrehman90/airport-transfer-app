@@ -1,224 +1,167 @@
 import "server-only";
-import {
-  BOOKING_VIEW_SELECT,
-  bookingPatchToRow,
-  bookingToRow,
-  rowToBooking,
-  rowToBookingView,
-  rowToDriver,
-  rowToFlatRate,
-  rowToVehicle,
-  rowToVehicleClass,
-  seedFlatRates,
-  seedVehicleClasses,
-} from "../mappers";
+import { bookingPatchToRow, bookingToRow, rowToBookingView, rowToVehicle, seedFlatRates, seedVehicleClasses } from "../mappers";
 import type { Booking, BookingView, Driver, FlatRate, FleetVehicle, VehicleClass } from "../types";
-import { getSupabaseAdmin, requireSupabase } from "./supabase";
+import { getDb, requireDb, type Row } from "./db";
 
-/* ---------------------------- Catalog (both modes) ---------------------------- */
+/* ---------------------------------- Catalog --------------------------------- */
 
 export async function getVehicleClasses(): Promise<VehicleClass[]> {
-  const sb = getSupabaseAdmin();
-  if (!sb) return seedVehicleClasses();
-  const { data, error } = await sb.from("vehicle_classes").select("*").order("sort_order").order("hourly_rate");
-  if (error) throw new Error(`Failed to load vehicle classes: ${error.message}`);
-  return (data ?? []).map(rowToVehicleClass);
+  return seedVehicleClasses();
 }
 
+/** Default fares from lib/config.ts with any changes saved by dispatch. */
 export async function getFlatRates(): Promise<FlatRate[]> {
-  const sb = getSupabaseAdmin();
-  if (!sb) return seedFlatRates();
-  const { data, error } = await sb.from("flat_rates").select("*, vehicle_classes(slug)");
-  if (error) throw new Error(`Failed to load flat rates: ${error.message}`);
-  return (data ?? []).map(rowToFlatRate);
+  const db = getDb();
+  if (!db) return seedFlatRates();
+  const { results } = await db.prepare("SELECT * FROM flat_rate_overrides").all();
+  const changed = new Map(results.map((r) => [`${r.airport_code}|${r.city_zone}|${r.vehicle_slug}`, Number(r.one_way_fare)]));
+  return seedFlatRates().map((r) => ({ ...r, oneWayFare: changed.get(`${r.airportCode}|${r.cityZone}|${r.vehicleSlug}`) ?? r.oneWayFare }));
 }
 
-export async function findFlatRate(
-  airportCode: string,
-  cityZone: string,
-  vehicleClassId: string,
-): Promise<number | null> {
-  const sb = getSupabaseAdmin();
-  if (!sb) {
-    const row = seedFlatRates().find(
-      (r) => r.airportCode === airportCode && r.cityZone === cityZone && r.vehicleClassId === vehicleClassId,
-    );
-    return row ? row.oneWayFare : null;
-  }
-  const { data, error } = await sb
-    .from("flat_rates")
-    .select("one_way_fare")
-    .eq("airport_code", airportCode)
-    .eq("city_zone", cityZone)
-    .eq("vehicle_class_id", vehicleClassId)
-    .maybeSingle();
-  if (error) throw new Error(`Failed to load flat rate: ${error.message}`);
-  return data ? Number(data.one_way_fare) : null;
+export async function findFlatRate(airportCode: string, cityZone: string, classId: string): Promise<number | null> {
+  const rates = await getFlatRates();
+  return rates.find((r) => r.airportCode === airportCode && r.cityZone === cityZone && r.vehicleClassId === classId)?.oneWayFare ?? null;
 }
 
-export async function upsertFlatRate(input: {
-  airportCode: string;
-  cityZone: string;
-  vehicleClassId: string;
-  oneWayFare: number;
-}): Promise<void> {
-  const sb = requireSupabase();
-  const { error } = await sb.from("flat_rates").upsert(
-    {
-      airport_code: input.airportCode,
-      city_zone: input.cityZone,
-      vehicle_class_id: input.vehicleClassId,
-      one_way_fare: input.oneWayFare,
-    },
-    { onConflict: "airport_code,city_zone,vehicle_class_id" },
-  );
-  if (error) throw new Error(`Failed to save flat rate: ${error.message}`);
+export async function saveFlatRate(input: { airportCode: string; cityZone: string; vehicleSlug: string; oneWayFare: number }): Promise<void> {
+  await requireDb()
+    .prepare(
+      `INSERT INTO flat_rate_overrides (airport_code, city_zone, vehicle_slug, one_way_fare) VALUES (?, ?, ?, ?)
+       ON CONFLICT (airport_code, city_zone, vehicle_slug) DO UPDATE SET one_way_fare = excluded.one_way_fare`,
+    )
+    .bind(input.airportCode, input.cityZone, input.vehicleSlug, input.oneWayFare)
+    .run();
 }
 
 /* --------------------------------- Bookings --------------------------------- */
 
-export async function insertBooking(booking: Booking): Promise<Booking> {
-  const sb = requireSupabase();
-  const { data, error } = await sb
-    .from("bookings")
-    .insert(bookingToRow(booking))
-    .select("*, vehicle_classes(slug)")
-    .single();
-  if (error) throw new Error(`Failed to save booking: ${error.message}`);
-  return rowToBooking(data);
+const BOOKING_VIEW = `
+  SELECT b.*, d.full_name AS driver_name, d.phone AS driver_phone, v.make_model AS vehicle_make_model, v.plate_number AS vehicle_plate
+  FROM bookings b
+  LEFT JOIN accounts d ON d.id = b.driver_id
+  LEFT JOIN vehicles v ON v.id = b.vehicle_id`;
+
+async function findBooking(where: string, ...values: string[]): Promise<BookingView | null> {
+  const row = await requireDb().prepare(`${BOOKING_VIEW} WHERE ${where}`).bind(...values).first();
+  return row ? rowToBookingView(row) : null;
 }
 
-export async function getBookingByRef(ref: string): Promise<BookingView | null> {
-  const sb = requireSupabase();
-  const { data, error } = await sb
-    .from("bookings")
-    .select(BOOKING_VIEW_SELECT)
-    .eq("booking_ref", ref.toUpperCase())
-    .maybeSingle();
-  if (error) throw new Error(`Failed to load booking: ${error.message}`);
-  return data ? rowToBookingView(data) : null;
+export async function insertBooking(booking: Booking): Promise<BookingView> {
+  const row = bookingToRow(booking);
+  const columns = Object.keys(row);
+  await requireDb()
+    .prepare(`INSERT INTO bookings (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`)
+    .bind(...Object.values(row))
+    .run();
+  const saved = await getBookingById(booking.id);
+  if (!saved) throw new Error("Booking was not saved");
+  return saved;
 }
 
-export async function getBookingById(id: string): Promise<BookingView | null> {
-  const sb = requireSupabase();
-  const { data, error } = await sb.from("bookings").select(BOOKING_VIEW_SELECT).eq("id", id).maybeSingle();
-  if (error) throw new Error(`Failed to load booking: ${error.message}`);
-  return data ? rowToBookingView(data) : null;
-}
+export const getBookingByRef = (ref: string) => findBooking("b.booking_ref = ?", ref.toUpperCase());
+export const getBookingById = (id: string) => findBooking("b.id = ?", id);
+export const getBookingByPaymentIntent = (id: string) => findBooking("b.stripe_payment_intent_id = ?", id);
 
-export async function getBookingByPaymentIntent(paymentIntentId: string): Promise<BookingView | null> {
-  const sb = requireSupabase();
-  const { data, error } = await sb
-    .from("bookings")
-    .select(BOOKING_VIEW_SELECT)
-    .eq("stripe_payment_intent_id", paymentIntentId)
-    .maybeSingle();
-  if (error) throw new Error(`Failed to load booking: ${error.message}`);
-  return data ? rowToBookingView(data) : null;
+async function patchBooking(id: string, row: Row): Promise<void> {
+  const columns = Object.keys(row);
+  if (columns.length === 0) return;
+  await requireDb()
+    .prepare(`UPDATE bookings SET ${columns.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`)
+    .bind(...Object.values(row), id)
+    .run();
 }
 
 export async function updateBooking(id: string, patch: Partial<Booking>): Promise<BookingView> {
-  const sb = requireSupabase();
-  const { data, error } = await sb
-    .from("bookings")
-    .update(bookingPatchToRow(patch))
-    .eq("id", id)
-    .select(BOOKING_VIEW_SELECT)
-    .single();
-  if (error) throw new Error(`Failed to update booking: ${error.message}`);
-  return rowToBookingView(data);
+  await patchBooking(id, bookingPatchToRow(patch));
+  const updated = await getBookingById(id);
+  if (!updated) throw new Error("Booking not found");
+  return updated;
 }
 
 export async function listBookings(): Promise<BookingView[]> {
-  const sb = requireSupabase();
-  const { data, error } = await sb
-    .from("bookings")
-    .select(BOOKING_VIEW_SELECT)
-    .order("scheduled_pickup_at", { ascending: true })
-    .limit(1000);
-  if (error) throw new Error(`Failed to load bookings: ${error.message}`);
-  return (data ?? []).map(rowToBookingView);
-}
-
-export async function listDriverRides(driverId: string): Promise<BookingView[]> {
-  const sb = requireSupabase();
-  const { data, error } = await sb
-    .from("bookings")
-    .select(BOOKING_VIEW_SELECT)
-    .eq("driver_id", driverId)
-    .neq("status", "cancelled")
-    .order("scheduled_pickup_at", { ascending: true })
-    .limit(200);
-  if (error) throw new Error(`Failed to load rides: ${error.message}`);
-  return (data ?? []).map(rowToBookingView);
+  // Newest first so the limit never hides upcoming rides; the dashboard sorts them.
+  const { results } = await requireDb().prepare(`${BOOKING_VIEW} ORDER BY b.scheduled_pickup_at DESC LIMIT 1000`).all();
+  return results.map(rowToBookingView);
 }
 
 /** Inbound airport pickups in the next few hours whose flights should be checked. */
 export async function listUpcomingFlightPickups(lookaheadHours: number): Promise<BookingView[]> {
-  const sb = requireSupabase();
-  const now = new Date();
-  const until = new Date(now.getTime() + lookaheadHours * 3_600_000);
-  const { data, error } = await sb
-    .from("bookings")
-    .select(BOOKING_VIEW_SELECT)
-    .eq("service_type", "from_airport")
-    .not("flight_number", "is", null)
-    .in("status", ["confirmed", "pending", "assigned"])
-    .gte("scheduled_pickup_at", now.toISOString())
-    .lte("scheduled_pickup_at", until.toISOString());
-  if (error) throw new Error(`Failed to load flight pickups: ${error.message}`);
-  return (data ?? []).map(rowToBookingView);
+  const now = Date.now();
+  const { results } = await requireDb()
+    .prepare(
+      `${BOOKING_VIEW} WHERE b.service_type = 'from_airport' AND b.flight_number IS NOT NULL AND b.is_quote = 0
+       AND b.status IN ('confirmed', 'pending', 'assigned') AND b.scheduled_pickup_at BETWEEN ? AND ?`,
+    )
+    .bind(new Date(now).toISOString(), new Date(now + lookaheadHours * 3_600_000).toISOString())
+    .all();
+  return results.map(rowToBookingView);
 }
 
 export async function markFlightChecked(id: string, patch: Partial<Booking>): Promise<void> {
-  const sb = requireSupabase();
-  const { error } = await sb
-    .from("bookings")
-    .update({ ...bookingPatchToRow(patch), flight_checked_at: new Date().toISOString() })
-    .eq("id", id);
-  if (error) throw new Error(`Failed to update flight status: ${error.message}`);
+  await patchBooking(id, { ...bookingPatchToRow(patch), flight_checked_at: new Date().toISOString() });
+}
+
+/* ----------------------------------- Rides ---------------------------------- */
+/* Every query here filters on driver_id, so a driver can only reach their own.  */
+
+export async function listDriverRides(driverId: string): Promise<BookingView[]> {
+  const { results } = await requireDb()
+    .prepare(
+      `SELECT * FROM (${BOOKING_VIEW} WHERE b.driver_id = ? AND b.status <> 'cancelled' ORDER BY b.scheduled_pickup_at DESC LIMIT 200)
+       ORDER BY scheduled_pickup_at`,
+    )
+    .bind(driverId)
+    .all();
+  return results.map(rowToBookingView);
+}
+
+export const getDriverRide = (id: string, driverId: string) => findBooking("b.id = ? AND b.driver_id = ?", id, driverId);
+
+/** Returns false when the ride isn't this driver's or is already closed. */
+export async function setDriverRideStatus(id: string, driverId: string, status: string): Promise<boolean> {
+  const { meta } = await requireDb()
+    .prepare("UPDATE bookings SET status = ? WHERE id = ? AND driver_id = ? AND status NOT IN ('cancelled', 'completed')")
+    .bind(status, id, driverId)
+    .run();
+  return meta.changes > 0;
 }
 
 /* ------------------------------ Drivers & fleet ------------------------------ */
 
+function rowToDriver(r: Row): Driver {
+  return {
+    id: String(r.id),
+    fullName: String(r.full_name),
+    phone: String(r.phone),
+    email: String(r.email),
+    licenseNumber: r.license_number as string | null,
+    status: String(r.status),
+  };
+}
+
+/** Approved drivers only: nobody else can be given a ride. */
 export async function listDrivers(): Promise<Driver[]> {
-  const sb = requireSupabase();
-  const { data, error } = await sb.from("drivers").select("*").order("full_name");
-  if (error) throw new Error(`Failed to load drivers: ${error.message}`);
-  return (data ?? []).map(rowToDriver);
+  const { results } = await requireDb()
+    .prepare("SELECT * FROM accounts WHERE role = 'driver' AND status = 'approved' ORDER BY full_name")
+    .all();
+  return results.map(rowToDriver);
 }
 
 export async function getDriver(id: string): Promise<Driver | null> {
-  const sb = requireSupabase();
-  const { data, error } = await sb.from("drivers").select("*").eq("id", id).maybeSingle();
-  if (error) throw new Error(`Failed to load driver: ${error.message}`);
-  return data ? rowToDriver(data) : null;
-}
-
-export async function createDriver(input: {
-  fullName: string;
-  phone: string;
-  email?: string | null;
-  licenseNumber?: string | null;
-}): Promise<Driver> {
-  const sb = requireSupabase();
-  const { data, error } = await sb
-    .from("drivers")
-    .insert({
-      full_name: input.fullName,
-      phone: input.phone,
-      email: input.email || null,
-      license_number: input.licenseNumber || null,
-    })
-    .select("*")
-    .single();
-  if (error) throw new Error(`Failed to create driver: ${error.message}`);
-  return rowToDriver(data);
+  const row = await requireDb().prepare("SELECT * FROM accounts WHERE id = ? AND role = 'driver' AND status = 'approved'").bind(id).first();
+  return row ? rowToDriver(row) : null;
 }
 
 export async function listFleetVehicles(): Promise<FleetVehicle[]> {
-  const sb = requireSupabase();
-  const { data, error } = await sb.from("vehicles").select("*, vehicle_classes(slug)").order("plate_number");
-  if (error) throw new Error(`Failed to load vehicles: ${error.message}`);
-  return (data ?? []).map(rowToVehicle);
+  const { results } = await requireDb().prepare("SELECT * FROM vehicles ORDER BY plate_number").all();
+  return results.map(rowToVehicle);
 }
+
+export async function createVehicle(input: { vehicleSlug: string; makeModel: string; plateNumber: string; year: number; driverId: string | null }): Promise<boolean> {
+  const { meta } = await requireDb()
+    .prepare("INSERT INTO vehicles (id, vehicle_slug, make_model, plate_number, year, driver_id) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (plate_number) DO NOTHING")
+    .bind(crypto.randomUUID(), input.vehicleSlug, input.makeModel, input.plateNumber, input.year, input.driverId)
+    .run();
+  return meta.changes > 0;
+}
+

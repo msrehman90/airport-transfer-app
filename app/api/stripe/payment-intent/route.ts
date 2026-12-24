@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { serverEnv } from "@/lib/env";
 import { toCents } from "@/lib/pricing";
+import { databaseReady } from "@/lib/server/db";
 import { handleRouteError, jsonError, readJson } from "@/lib/server/http";
 import { repriceStoredBooking, resolveQuote } from "@/lib/server/quote";
 import { getBookingByRef, updateBooking } from "@/lib/server/repo";
@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 const bodySchema = z.object({
   bookingRef: z.string().trim().toUpperCase().min(4).max(20),
-  /** Only used when Stripe is configured but Supabase is not (bookings live in LocalStorage). */
+  /** Only used when Stripe is configured but the database is not (bookings live in LocalStorage). */
   booking: bookingSchema.optional(),
 });
 
@@ -32,7 +32,7 @@ export async function POST(request: Request) {
     let bookingId: string | null = null;
     let existingIntentId: string | null = null;
 
-    if (serverEnv.supabaseReady()) {
+    if (databaseReady()) {
       const booking = await getBookingByRef(bookingRef);
       if (!booking) return jsonError("Booking not found.", 404);
       if (booking.paymentStatus === "paid") return jsonError("This booking is already paid.", 409);

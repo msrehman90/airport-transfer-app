@@ -4,6 +4,7 @@ import { serverEnv } from "@/lib/env";
 import { safeEqual } from "@/lib/server/auth";
 import { sendFlightAlertEmail } from "@/lib/server/email";
 import { computePickupAdjustment, getFlightStatus } from "@/lib/server/flights";
+import { databaseReady } from "@/lib/server/db";
 import { jsonError } from "@/lib/server/http";
 import { getDriver, listUpcomingFlightPickups, markFlightChecked } from "@/lib/server/repo";
 
@@ -20,14 +21,14 @@ function authorised(request: Request): boolean {
 }
 
 /**
- * GET /api/cron/flight-status — run every 15 minutes by a Cloudflare Cron Trigger (custom-worker.ts) or Vercel Cron.
+ * GET /api/cron/flight-status — run every 15 minutes by a Cloudflare Cron Trigger (custom-worker.ts).
  * Checks inbound flights for pickups in the next 6 hours and moves the pickup
  * time when the arrival estimate shifts by more than 10 minutes.
  */
 export async function GET(request: Request) {
   if (!authorised(request)) return jsonError("Unauthorized", 401);
-  if (!serverEnv.supabaseReady()) {
-    return NextResponse.json({ skipped: true, reason: "Supabase is not configured (Demo Mode)." });
+  if (!databaseReady()) {
+    return NextResponse.json({ skipped: true, reason: "The database is not connected." });
   }
 
   const bookings = await listUpcomingFlightPickups(FLIGHT_LOOKAHEAD_HOURS);

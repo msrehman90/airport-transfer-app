@@ -13,19 +13,16 @@ function has(value: string | undefined): boolean {
 /** Client-safe flags (inlined at build time). */
 export const publicEnv = {
   siteUrl: process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000",
-  supabaseEnabled: has(process.env.NEXT_PUBLIC_SUPABASE_URL) && has(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY),
+  /** True when bookings are stored in the database; false = LocalStorage demo. */
+  liveData: process.env.NEXT_PUBLIC_LIVE_DATA === "true",
+  /** Shows the "no car will be dispatched" banner until launch. */
+  preview: process.env.NEXT_PUBLIC_PREVIEW === "true",
   googleMapsKey: process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || "",
   stripePublishableKey: process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || "",
 };
 
 /** Server-side configuration checks. */
 export const serverEnv = {
-  supabaseReady(): boolean {
-    return (
-      has(process.env.NEXT_PUBLIC_SUPABASE_URL) &&
-      has(process.env.SUPABASE_SERVICE_ROLE_KEY)
-    );
-  },
   stripeReady(): boolean {
     return has(process.env.STRIPE_SECRET_KEY) && has(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY);
   },
@@ -37,20 +34,6 @@ export const serverEnv = {
   },
   resendReady(): boolean {
     return has(process.env.RESEND_API_KEY);
-  },
-  adminPasscode(): string {
-    return process.env.ADMIN_PASSCODE || "admin123";
-  },
-  driverPasscode(): string {
-    return process.env.DRIVER_PASSCODE || "driver123";
-  },
-  sessionSecret(): string {
-    return (
-      process.env.SESSION_SECRET ||
-      process.env.SUPABASE_SERVICE_ROLE_KEY ||
-      process.env.STRIPE_SECRET_KEY ||
-      "demo-session-secret-change-me"
-    );
   },
   fromEmail(): string {
     return process.env.FROM_EMAIL || "bookings@example.com";

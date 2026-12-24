@@ -5,6 +5,10 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  // Accounts, bookings, vehicles and fare changes. Tables are in migrations/.
+  "d1_databases": [
+    { "binding": "DB", "database_name": "ridezuzu", "database_id": "ab749264-88be-49d8-a4fa-a3fb7d6901b4", "migrations_dir": "migrations" }
+  ],
   "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "ridezuzu" }],
   // Cloudflare creates the DNS records and SSL certificates for these on deploy.
   "routes": [

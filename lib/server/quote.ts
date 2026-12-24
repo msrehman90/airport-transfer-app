@@ -19,15 +19,6 @@ export class QuoteError extends Error {
 export interface ResolveQuoteOptions {
   /** Require full customer addresses (true when creating a booking). */
   requireAddresses?: boolean;
-  /**
-   * Demo Mode only: flat-rate overrides edited in the LocalStorage admin.
-   * Ignored whenever Supabase or Stripe is configured, so real payments can never use them.
-   */
-  demoFlatRateOverrides?: Record<string, number> | null;
-}
-
-export function flatRateKey(airportCode: string, cityZone: string, vehicleSlug: string): string {
-  return `${airportCode}|${cityZone}|${vehicleSlug}`;
 }
 
 /**
@@ -79,11 +70,7 @@ export async function resolveQuote(trip: TripInput, options: ResolveQuoteOptions
       }
 
       if (zone) {
-        const override = options.demoFlatRateOverrides?.[flatRateKey(airport.code, zone.slug, vehicle.slug)];
-        flatRateOneWay =
-          typeof override === "number" && override > 0
-            ? override
-            : await findFlatRate(airport.code, zone.slug, vehicle.id);
+        flatRateOneWay = await findFlatRate(airport.code, zone.slug, vehicle.id);
         if (flatRateOneWay == null) {
           // No flat rate configured for this pair → distance pricing from the zone centre.
           const d = await getDrivingDistanceMiles({ lat: airport.lat, lng: airport.lng }, { lat: zone.lat, lng: zone.lng });

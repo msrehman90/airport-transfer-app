@@ -45,6 +45,26 @@ export interface Driver {
   status: string;
 }
 
+export type AccountRole = "driver" | "staff" | "owner";
+
+/** A person who signs in. Drivers and staff are pending until the owner approves them. */
+export interface Account {
+  id: string;
+  email: string;
+  fullName: string;
+  phone: string;
+  licenseNumber: string | null;
+  role: AccountRole;
+  status: "pending" | "approved" | "disabled";
+  createdAt: string;
+}
+
+/** What a driver may see about a ride: no fares, payment details or customer email. */
+export type DriverRide = Omit<
+  BookingView,
+  "customerEmail" | "customerPhone" | "estimatedFare" | "finalFare" | "refundAmount" | "stripePaymentIntentId" | "paymentStatus" | "pricingMethod" | "isQuote"
+> & { customerPhone: string | null };
+
 export interface FleetVehicle {
   id: string;
   vehicleClassId: string;

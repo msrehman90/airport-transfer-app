@@ -1,30 +1,26 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { AIRPORTS, CITY_ZONES } from "@/lib/config";
-import { serverEnv } from "@/lib/env";
-import { requireRole } from "@/lib/server/auth";
+import { AIRPORTS, CITY_ZONES, VEHICLE_CLASSES } from "@/lib/config";
+import { requireDispatch, sameOrigin } from "@/lib/server/auth";
 import { handleRouteError, jsonError, readJson } from "@/lib/server/http";
-import { getFlatRates, upsertFlatRate } from "@/lib/server/repo";
+import { saveFlatRate } from "@/lib/server/repo";
 
 export const dynamic = "force-dynamic";
 
 const rateSchema = z.object({
   airportCode: z.enum(AIRPORTS.map((a) => a.code) as [string, ...string[]]),
-  cityZone: z.enum(CITY_ZONES.map((z) => z.slug) as [string, ...string[]]),
-  vehicleClassId: z.string().uuid(),
+  cityZone: z.enum(CITY_ZONES.map((c) => c.slug) as [string, ...string[]]),
+  vehicleSlug: z.enum(VEHICLE_CLASSES.map((v) => v.slug) as [string, ...string[]]),
   oneWayFare: z.number().positive().max(10_000),
 });
 
-/** PUT /api/admin/flat-rates — create or update one zone ↔ airport flat rate. */
+/** PUT /api/admin/flat-rates — change one flat rate. */
 export async function PUT(request: Request) {
-  if (!(await requireRole("admin"))) return jsonError("Unauthorized", 401);
-  if (!serverEnv.supabaseReady()) return jsonError("Demo Mode: rates live in the browser.", 409, { demo: true });
-  const body = await readJson(request);
-  if (!body) return jsonError("Invalid JSON body");
+  if (!sameOrigin(request)) return jsonError("Request blocked.", 403);
   try {
-    const input = rateSchema.parse(body);
-    await upsertFlatRate(input);
-    return NextResponse.json({ flatRates: await getFlatRates() });
+    if (!(await requireDispatch())) return jsonError("Unauthorized", 401);
+    await saveFlatRate(rateSchema.parse(await readJson(request)));
+    return NextResponse.json({ ok: true });
   } catch (err) {
     return handleRouteError(err);
   }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import type Stripe from "stripe";
-import { serverEnv } from "@/lib/env";
+import { databaseReady } from "@/lib/server/db";
 import { jsonError } from "@/lib/server/http";
 import { markBookingPaid } from "@/lib/server/payments";
 import { getBookingByPaymentIntent, getBookingByRef, updateBooking } from "@/lib/server/repo";
@@ -18,7 +18,7 @@ export async function POST(request: Request) {
   const stripe = getStripe();
   const secret = process.env.STRIPE_WEBHOOK_SECRET;
   if (!stripe || !secret) return jsonError("Stripe webhook is not configured.", 501);
-  if (!serverEnv.supabaseReady()) return NextResponse.json({ received: true, skipped: "no database" });
+  if (!databaseReady()) return NextResponse.json({ received: true, skipped: "no database" });
 
   const signature = request.headers.get("stripe-signature");
   if (!signature) return jsonError("Missing signature", 400);

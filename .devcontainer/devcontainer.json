@@ -17,15 +17,6 @@
     "NEXT_PUBLIC_SITE_URL": "https://${containerEnv:CODESPACE_NAME}-3000.${containerEnv:GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN}"
   },
   "secrets": {
-    "NEXT_PUBLIC_SUPABASE_URL": {
-      "description": "Supabase project URL, e.g. https://xxxx.supabase.co"
-    },
-    "NEXT_PUBLIC_SUPABASE_ANON_KEY": {
-      "description": "Supabase Publishable key (sb_publishable_...)"
-    },
-    "SUPABASE_SERVICE_ROLE_KEY": {
-      "description": "Supabase Secret key (sb_secret_...)"
-    },
     "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY": {
       "description": "Stripe test publishable key (pk_test_...)"
     },

@@ -159,3 +159,24 @@ export function contactMatches(contact: string, email: string, phone: string): b
   const pd = digits(phone);
   return cd.length >= 7 && pd.length >= 7 && (pd.endsWith(cd) || cd.endsWith(pd));
 }
+
+/* ---------------------------------- Accounts --------------------------------- */
+
+export const PASSWORD_MIN = 12;
+const newPassword = z.string().min(PASSWORD_MIN, `Use at least ${PASSWORD_MIN} characters`).max(200);
+
+export const signupSchema = z.object({
+  role: z.enum(["driver", "staff"]),
+  fullName: z.string().trim().min(2, "Enter your full name").max(120),
+  email: z.string().trim().toLowerCase().email("Enter a valid email").max(200),
+  phone: customerSchema.shape.phone,
+  licenseNumber: z.string().trim().max(60).optional().default(""),
+  password: newPassword,
+});
+
+export const loginSchema = z.object({
+  email: z.string().trim().toLowerCase().max(200),
+  password: z.string().min(1).max(200),
+});
+
+export const resetSchema = z.object({ token: z.string().min(20).max(200), password: newPassword });

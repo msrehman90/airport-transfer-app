@@ -1,68 +1,65 @@
 import "server-only";
-import { createHmac, timingSafeEqual } from "node:crypto";
-import { cookies } from "next/headers";
-import { serverEnv } from "../env";
+import { createHash, timingSafeEqual } from "node:crypto";
+import { cookies, headers } from "next/headers";
+import type { NextResponse } from "next/server";
+import type { Account, AccountRole } from "../types";
+import { SESSION_HOURS, accountForSession } from "./accounts";
+import { databaseReady } from "./db";
 
-export type Role = "admin" | "driver";
+/** The __Host- prefix makes browsers insist on HTTPS and this exact site. Local http testing can't use it. */
+const SECURE_COOKIE = "__Host-rz_session";
+const LOCAL_COOKIE = "rz_session";
 
-export interface Session {
-  role: Role;
-  driverId?: string;
-  exp: number;
+const isLocalHost = (host: string | null) => /^(localhost|127\.0\.0\.1)(:|$)/.test(host ?? "");
+
+export async function sessionToken(): Promise<string | null> {
+  const [store, head] = await Promise.all([cookies(), headers()]);
+  const local = isLocalHost(head.get("host"));
+  return store.get(local ? LOCAL_COOKIE : SECURE_COOKIE)?.value ?? null;
 }
 
-export const SESSION_COOKIE = "cec_session";
-const SESSION_HOURS = 12;
-
-function sign(payload: string): string {
-  return createHmac("sha256", serverEnv.sessionSecret()).update(payload).digest("base64url");
+export function setSessionCookie(request: Request, response: NextResponse, token: string | null): void {
+  const local = isLocalHost(request.headers.get("host"));
+  response.cookies.set(local ? LOCAL_COOKIE : SECURE_COOKIE, token ?? "", {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: !local,
+    path: "/",
+    maxAge: token ? SESSION_HOURS * 3600 : 0,
+  });
 }
 
-export function safeEqual(a: string, b: string): boolean {
-  const ab = Buffer.from(a);
-  const bb = Buffer.from(b);
-  if (ab.length !== bb.length) return false;
-  return timingSafeEqual(ab, bb);
+/** The signed-in, approved account. Role and approval are read from the database, never from the browser. */
+export async function currentAccount(): Promise<Account | null> {
+  if (!databaseReady()) return null;
+  const token = await sessionToken();
+  return token ? accountForSession(token) : null;
 }
 
-export function encodeSession(session: Omit<Session, "exp">): { value: string; maxAge: number } {
-  const maxAge = SESSION_HOURS * 3600;
-  const payload = Buffer.from(JSON.stringify({ ...session, exp: Date.now() + maxAge * 1000 })).toString("base64url");
-  return { value: `${payload}.${sign(payload)}`, maxAge };
+export async function requireRole(...roles: AccountRole[]): Promise<Account | null> {
+  const account = await currentAccount();
+  return account && roles.includes(account.role) ? account : null;
 }
 
-export function decodeSession(value: string | undefined): Session | null {
-  if (!value) return null;
-  const [payload, sig] = value.split(".");
-  if (!payload || !sig || !safeEqual(sign(payload), sig)) return null;
+/** Dispatch: staff and the owner. Drivers never qualify. */
+export const requireDispatch = () => requireRole("staff", "owner");
+
+/** Blocks other websites from sending changes with a signed-in person's cookie. */
+export function sameOrigin(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  if (!origin) return false;
   try {
-    const session = JSON.parse(Buffer.from(payload, "base64url").toString()) as Session;
-    if (!session.exp || session.exp < Date.now()) return null;
-    if (session.role !== "admin" && session.role !== "driver") return null;
-    return session;
+    return new URL(origin).host === (request.headers.get("host") ?? new URL(request.url).host);
   } catch {
-    return null;
+    return false;
   }
 }
 
-export async function getSession(): Promise<Session | null> {
-  const store = await cookies();
-  return decodeSession(store.get(SESSION_COOKIE)?.value);
+export function clientIp(request: Request): string {
+  return request.headers.get("cf-connecting-ip") ?? "local";
 }
 
-/** Returns the session if it has the given role (admins may also act as any driver). */
-export async function requireRole(role: Role): Promise<Session | null> {
-  const session = await getSession();
-  if (!session) return null;
-  if (session.role === role) return session;
-  if (role === "driver" && session.role === "admin") return session;
-  return null;
-}
-
-export function checkPasscode(role: Role, passcode: string): boolean {
-  // The demo passcodes are public (they are in this repository), so never accept them for real customer data.
-  const configured = role === "admin" ? process.env.ADMIN_PASSCODE : process.env.DRIVER_PASSCODE;
-  if (serverEnv.supabaseReady() && (!configured?.trim() || configured === "admin123" || configured === "driver123")) return false;
-  const expected = role === "admin" ? serverEnv.adminPasscode() : serverEnv.driverPasscode();
-  return safeEqual(passcode, expected);
+export function safeEqual(a: string, b: string): boolean {
+  const digest = (v: string) => createHash("sha256").update(v).digest();
+  return timingSafeEqual(digest(a), digest(b));
 }

@@ -1,13 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Briefcase, Clock, LogOut, MapPin, Navigation, Phone, Plane, RefreshCw, Users } from "lucide-react";
 import { BOOKING_STATUS_LABELS, SERVICE_TYPE_LABELS, getAirport, getVehicleSeed } from "@/lib/config";
-import { LIVE_DATA, driverUpdateRide, fetchDriverRides, getSession, logout, type SessionInfo } from "@/lib/client/api";
-import { subscribeDemoDB } from "@/lib/client/demo-store";
+import { driverUpdateRide, fetchDriverRide, fetchDriverRides } from "@/lib/client/api";
 import { formatDateTime, formatTime, isoToZonedLocal } from "@/lib/format";
-import type { BookingStatus, BookingView, Driver } from "@/lib/types";
-import { PasscodeLogin } from "../auth/PasscodeLogin";
+import type { BookingStatus, DriverRide } from "@/lib/types";
+import { AccountGate } from "../auth/AccountGate";
 import { Alert, Button, Spinner, StatusBadge, cn } from "../ui";
 
 const NEXT_STEP: Partial<Record<BookingStatus, { status: BookingStatus; label: string }>> = {
@@ -20,26 +20,43 @@ const NEXT_STEP: Partial<Record<BookingStatus, { status: BookingStatus; label: s
 };
 
 export function DriverClient() {
-  const [session, setSession] = useState<SessionInfo | null | undefined>(undefined);
-
-  useEffect(() => {
-    getSession()
-      .then((s) => setSession(s?.role === "driver" && s.driverId ? s : null))
-      .catch(() => setSession(null));
-  }, []);
-
-  if (session === undefined) {
-    return (
-      <div className="flex justify-center py-24">
-        <Spinner />
-      </div>
-    );
-  }
-  if (!session || !session.driverId) return <PasscodeLogin role="driver" onSignedIn={setSession} />;
-  return <DutyBoard driverId={session.driverId} onSignOut={() => logout().finally(() => setSession(null))} />;
+  return <AccountGate area="driver">{(session, signOut) => <DutyBoard name={session.fullName} onSignOut={signOut} />}</AccountGate>;
 }
 
-function navTarget(ride: BookingView): string {
+/** A single ride, opened from a link. The server only returns it to the driver it's assigned to. */
+export function DriverRidePage({ id }: { id: string }) {
+  return <AccountGate area="driver">{() => <SingleRide id={id} />}</AccountGate>;
+}
+
+function SingleRide({ id }: { id: string }) {
+  const [ride, setRide] = useState<DriverRide | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setRide(await fetchDriverRide(id));
+      setError(null);
+    } catch (err) {
+      setRide(null);
+      setError((err as Error).message);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    load();
+    const timer = setInterval(load, 30_000);
+    return () => clearInterval(timer);
+  }, [load]);
+
+  return (
+    <div className="mx-auto max-w-2xl space-y-5 px-4 py-8">
+      <Link href="/driver" className="text-sm font-semibold text-brand-light hover:underline">All my rides</Link>
+      {error ? <Alert tone="warning">{error}</Alert> : ride ? <RideCard ride={ride} onUpdated={load} /> : <div className="flex justify-center py-20"><Spinner /></div>}
+    </div>
+  );
+}
+
+function navTarget(ride: DriverRide): string {
   const pickupDone = ride.status === "in_progress";
   const airport = getAirport(ride.airportCode);
   if (!pickupDone) {
@@ -54,9 +71,8 @@ function mapsLink(address: string): string {
   return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(address)}&travelmode=driving`;
 }
 
-function DutyBoard({ driverId, onSignOut }: { driverId: string; onSignOut: () => void }) {
-  const [driver, setDriver] = useState<Driver | null>(null);
-  const [rides, setRides] = useState<BookingView[] | null>(null);
+function DutyBoard({ name, onSignOut }: { name: string; onSignOut: () => void }) {
+  const [rides, setRides] = useState<DriverRide[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -64,20 +80,17 @@ function DutyBoard({ driverId, onSignOut }: { driverId: string; onSignOut: () =>
   const load = useCallback(async () => {
     setRefreshing(true);
     try {
-      const res = await fetchDriverRides(driverId);
-      setDriver(res.driver);
-      setRides(res.rides);
+      setRides(await fetchDriverRides());
       setError(null);
     } catch (err) {
       setError((err as Error).message);
     } finally {
       setRefreshing(false);
     }
-  }, [driverId]);
+  }, []);
 
   useEffect(() => {
     load();
-    if (!LIVE_DATA) return subscribeDemoDB(load);
     const id = setInterval(load, 30_000);
     return () => clearInterval(id);
   }, [load]);
@@ -91,7 +104,7 @@ function DutyBoard({ driverId, onSignOut }: { driverId: string; onSignOut: () =>
   }, [rides]);
 
   const grouped = useMemo(() => {
-    const groups = new Map<string, BookingView[]>();
+    const groups = new Map<string, DriverRide[]>();
     for (const r of active) {
       const day = isoToZonedLocal(r.adjustedPickupAt ?? r.scheduledPickupAt).slice(0, 10);
       groups.set(day, [...(groups.get(day) ?? []), r]);
@@ -103,15 +116,15 @@ function DutyBoard({ driverId, onSignOut }: { driverId: string; onSignOut: () =>
     <div className="mx-auto max-w-2xl px-4 py-8">
       <div className="mb-6 flex items-center justify-between gap-3">
         <div>
-          <p className="eyebrow">On duty</p>
-          <h1 className="heading-lux mt-1 text-3xl">{driver?.fullName ?? "Driver"}</h1>
+          <p className="text-sm text-ivory-dim">Your rides</p>
+          <h1 className="heading-lux mt-1 text-3xl">{name}</h1>
         </div>
         <div className="flex gap-1">
           <Button variant="ghost" size="sm" onClick={load} loading={refreshing} aria-label="Refresh rides">
             <RefreshCw className="h-4 w-4" />
           </Button>
           <Button variant="outline" size="sm" onClick={onSignOut}>
-            <LogOut className="h-4 w-4" /> Off duty
+            <LogOut className="h-4 w-4" /> Sign out
           </Button>
         </div>
       </div>
@@ -128,7 +141,7 @@ function DutyBoard({ driverId, onSignOut }: { driverId: string; onSignOut: () =>
         </div>
       ) : active.length === 0 ? (
         <div className="card-lux p-10 text-center text-ivory-dim">
-          No upcoming rides assigned. Dispatch will assign your next ride{!LIVE_DATA ? " (try assigning one in /admin)" : ""}.
+          No upcoming rides assigned. Dispatch will assign your next ride.
         </div>
       ) : (
         <div className="space-y-8">
@@ -172,7 +185,7 @@ function DutyBoard({ driverId, onSignOut }: { driverId: string; onSignOut: () =>
   );
 }
 
-function RideCard({ ride, onUpdated }: { ride: BookingView; onUpdated: () => void }) {
+function RideCard({ ride, onUpdated }: { ride: DriverRide; onUpdated: () => void }) {
   const [updating, setUpdating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const next = NEXT_STEP[ride.status];
@@ -185,7 +198,7 @@ function RideCard({ ride, onUpdated }: { ride: BookingView; onUpdated: () => voi
     setUpdating(true);
     setError(null);
     try {
-      await driverUpdateRide(ride, next.status);
+      await driverUpdateRide(ride.id, next.status);
       onUpdated();
     } catch (err) {
       setError((err as Error).message);
@@ -250,7 +263,7 @@ function RideCard({ ride, onUpdated }: { ride: BookingView; onUpdated: () => voi
         </div>
         {ride.notes && <p className="rounded-lg bg-ink-2 px-3 py-2 text-ivory-dim">“{ride.notes}”</p>}
         <p className="text-ivory-dim">
-          <span className="text-ivory">{ride.customerName}</span> · <span className="font-mono text-xs text-brand">{ride.bookingRef}</span>
+          <span className="text-ivory">{ride.customerName}</span> · <Link href={`/driver/rides/${ride.id}`} className="font-mono text-xs text-brand underline">{ride.bookingRef}</Link>
         </p>
       </div>
 
@@ -263,12 +276,14 @@ function RideCard({ ride, onUpdated }: { ride: BookingView; onUpdated: () => voi
         >
           <Navigation className="h-4 w-4" /> Navigate
         </a>
-        <a
-          href={`tel:${ride.customerPhone.replace(/[^+\d]/g, "")}`}
-          className="flex items-center justify-center gap-2 rounded-full border border-line py-3 text-sm font-semibold text-ivory-dim hover:border-brand/50"
-        >
-          <Phone className="h-4 w-4" /> Call guest
-        </a>
+        {ride.customerPhone && (
+          <a
+            href={`tel:${ride.customerPhone.replace(/[^+\d]/g, "")}`}
+            className="flex items-center justify-center gap-2 rounded-full border border-line py-3 text-sm font-semibold text-ivory-dim hover:border-brand/50"
+          >
+            <Phone className="h-4 w-4" /> Call guest
+          </a>
+        )}
         {next && (
           <Button size="lg" className="col-span-2" onClick={advance} loading={updating}>
             {next.label}

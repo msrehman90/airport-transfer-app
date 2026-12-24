@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { serverEnv } from "@/lib/env";
 import { geoapifyKey } from "@/lib/server/distance";
+import { databaseReady } from "@/lib/server/db";
 import { handleRouteError } from "@/lib/server/http";
 import { getFlatRates, getVehicleClasses } from "@/lib/server/repo";
 
@@ -14,7 +15,7 @@ export async function GET() {
       vehicleClasses,
       flatRates,
       integrations: {
-        supabase: serverEnv.supabaseReady(),
+        database: databaseReady(),
         stripe: serverEnv.stripeReady(),
         googleMaps: serverEnv.googleMapsReady(),
         geoapify: Boolean(geoapifyKey()),

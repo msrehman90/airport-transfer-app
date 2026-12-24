@@ -17,6 +17,7 @@ import {
   type PaymentStart,
 } from "@/lib/client/api";
 import { bookingToInput } from "@/lib/client/booking-input";
+import { publicEnv } from "@/lib/env";
 import { subscribeDemoDB } from "@/lib/client/demo-store";
 import { formatDateLong, formatTime } from "@/lib/format";
 import { formatUSD } from "@/lib/pricing";
@@ -339,7 +340,9 @@ export function TrackClient() {
             {booking.status !== "cancelled" && booking.paymentStatus === "unpaid" && (
               <div className="card-lux p-6">
                 <p className="eyebrow">Payment</p>
-                {payment ? (
+                {LIVE_DATA && !publicEnv.stripePublishableKey ? (
+                  <p className="mt-4 text-sm text-ivory-dim">Nothing has been charged. Dispatch will confirm your ride and arrange payment.</p>
+                ) : payment ? (
                   <div className="mt-4">
                     {payment.demo ? (
                       <Button onClick={() => onPaid(null).catch((e: Error) => setNotice(e.message))}>

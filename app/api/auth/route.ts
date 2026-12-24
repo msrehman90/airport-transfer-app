@@ -1,72 +1,64 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
-import { serverEnv } from "@/lib/env";
-import { SESSION_COOKIE, checkPasscode, encodeSession, getSession } from "@/lib/server/auth";
+import { checkCredentials, createSession, deleteSession, withinLimit } from "@/lib/server/accounts";
+import { clientIp, currentAccount, sameOrigin, sessionToken, setSessionCookie } from "@/lib/server/auth";
+import { databaseReady } from "@/lib/server/db";
 import { handleRouteError, jsonError, readJson } from "@/lib/server/http";
-import { getDriver, listDrivers } from "@/lib/server/repo";
+import type { Account } from "@/lib/types";
+import { loginSchema } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
-const loginSchema = z.object({
-  role: z.enum(["admin", "driver"]),
-  passcode: z.string().min(1).max(200),
-  driverId: z.string().trim().max(100).optional().nullable(),
-});
+const sessionInfo = (a: Account) => ({ id: a.id, role: a.role, fullName: a.fullName });
 
-function isHttps(request: Request): boolean {
-  const forwarded = request.headers.get("x-forwarded-proto");
-  if (forwarded) return forwarded.split(",")[0].trim() === "https";
-  return new URL(request.url).protocol === "https:";
-}
-
-/** GET /api/auth — current session. */
+/** GET /api/auth — who is signed in. */
 export async function GET() {
-  const session = await getSession();
-  return NextResponse.json({ session: session ? { role: session.role, driverId: session.driverId ?? null } : null });
+  try {
+    const account = await currentAccount();
+    return NextResponse.json({ session: account ? sessionInfo(account) : null });
+  } catch (err) {
+    return handleRouteError(err);
+  }
 }
 
-/**
- * POST /api/auth — passcode sign-in for /admin and /driver.
- * Drivers: first call without driverId returns the roster (Supabase mode),
- * second call with driverId issues the session.
- */
+/** POST /api/auth — sign in with email and password. */
 export async function POST(request: Request) {
+  if (!sameOrigin(request)) return jsonError("Request blocked.", 403);
+  if (!databaseReady()) return jsonError("Sign-in needs the database. Run npm run preview.", 503);
   const body = await readJson(request);
   if (!body) return jsonError("Invalid JSON body");
   try {
-    const { role, passcode, driverId } = loginSchema.parse(body);
-    if (!checkPasscode(role, passcode)) return jsonError("Incorrect passcode.", 401);
+    const { email, password } = loginSchema.parse(body);
+    const ip = clientIp(request);
+    const allowed = await Promise.all([
+      withinLimit(`login:${email}:${ip}`, 8, 15),
+      withinLimit(`login:${ip}`, 30, 15),
+      withinLimit(`login:${email}`, 60, 15),
+    ]);
+    if (allowed.includes(false)) return jsonError("Too many attempts. Wait 15 minutes and try again.", 429);
 
-    if (role === "driver") {
-      if (!driverId) {
-        const drivers = serverEnv.supabaseReady()
-          ? (await listDrivers()).map((d) => ({ id: d.id, fullName: d.fullName }))
-          : null;
-        return NextResponse.json({ ok: true, needsDriver: true, drivers });
-      }
-      if (serverEnv.supabaseReady() && !(await getDriver(driverId))) {
-        return jsonError("Driver not found.", 404);
-      }
-    }
+    const account = await checkCredentials(email, password);
+    if (!account) return jsonError("Incorrect email or password.", 401);
+    if (account.status === "pending") return jsonError("Your account is waiting for approval.", 403);
+    if (account.status === "disabled") return jsonError("This account has been turned off. Contact dispatch.", 403);
 
-    const { value, maxAge } = encodeSession({ role, ...(role === "driver" && driverId ? { driverId } : {}) });
-    const res = NextResponse.json({ ok: true, session: { role, driverId: driverId ?? null } });
-    res.cookies.set(SESSION_COOKIE, value, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: isHttps(request),
-      path: "/",
-      maxAge,
-    });
-    return res;
+    const response = NextResponse.json({ session: sessionInfo(account) });
+    setSessionCookie(request, response, await createSession(account.id));
+    return response;
   } catch (err) {
     return handleRouteError(err);
   }
 }
 
 /** DELETE /api/auth — sign out. */
-export async function DELETE() {
-  const res = NextResponse.json({ ok: true });
-  res.cookies.set(SESSION_COOKIE, "", { httpOnly: true, path: "/", maxAge: 0 });
-  return res;
+export async function DELETE(request: Request) {
+  if (!sameOrigin(request)) return jsonError("Request blocked.", 403);
+  try {
+    const token = await sessionToken();
+    if (token && databaseReady()) await deleteSession(token);
+    const response = NextResponse.json({ ok: true });
+    setSessionCookie(request, response, null);
+    return response;
+  } catch (err) {
+    return handleRouteError(err);
+  }
 }

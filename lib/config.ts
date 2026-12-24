@@ -2,9 +2,7 @@
  * Business configuration: brand, airports/stations, city zones, fleet seed data,
  * flat-rate matrix and policy constants.
  *
- * Everything here is the single source of truth for Demo Mode and for the seed
- * data in supabase/schema.sql. To serve a different city, edit AIRPORTS, CITY_ZONES
- * and SEDAN_FLAT_RATES (and re-run the seed SQL).
+ * Everything here is the single source of truth for the live site and the demo. To serve a different city, edit AIRPORTS, CITY_ZONES and SEDAN_FLAT_RATES.
  */
 
 export const BRAND = {
@@ -149,7 +147,7 @@ export interface VehicleClassSeed {
 
 /**
  * The fleet: 12 premium classes covering the vehicles chauffeur clients book most.
- * Prices are example rates — edit them here (and in supabase/schema.sql) to match your own.
+ * Prices are example rates — edit them here to match your own.
  */
 export const VEHICLE_CLASSES: VehicleClassSeed[] = [
   {

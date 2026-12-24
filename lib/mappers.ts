@@ -1,5 +1,5 @@
-import { DEFAULT_FLAT_RATES, VEHICLE_CLASSES, type AirportCode, type VehicleSlug } from "./config";
-import type { Booking, BookingView, Driver, FlatRate, FleetVehicle, VehicleClass } from "./types";
+import { DEFAULT_FLAT_RATES, VEHICLE_CLASSES } from "./config";
+import type { Booking, BookingView, FlatRate, FleetVehicle, VehicleClass } from "./types";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
@@ -7,14 +7,14 @@ type Row = Record<string, any>;
 const num = (v: unknown): number => (v == null ? 0 : Number(v));
 const numOrNull = (v: unknown): number | null => (v == null ? null : Number(v));
 
-export function demoVehicleClassId(slug: string): string {
+export function vehicleClassId(slug: string): string {
   return `vc-${slug}`;
 }
 
-/** Vehicle classes built from lib/config.ts (Demo Mode). */
+/** Vehicle classes built from lib/config.ts. */
 export function seedVehicleClasses(): VehicleClass[] {
   return VEHICLE_CLASSES.map((v) => ({
-    id: demoVehicleClassId(v.slug),
+    id: vehicleClassId(v.slug),
     slug: v.slug,
     name: v.name,
     description: v.description,
@@ -28,61 +28,23 @@ export function seedVehicleClasses(): VehicleClass[] {
   }));
 }
 
-/** Flat rates built from lib/config.ts (Demo Mode). */
+/** Default flat rates built from lib/config.ts. */
 export function seedFlatRates(): FlatRate[] {
   return DEFAULT_FLAT_RATES.map((r) => ({
     id: `fr-${r.airportCode}-${r.cityZone}-${r.vehicleSlug}`,
     airportCode: r.airportCode,
     cityZone: r.cityZone,
-    vehicleClassId: demoVehicleClassId(r.vehicleSlug),
+    vehicleClassId: vehicleClassId(r.vehicleSlug),
     vehicleSlug: r.vehicleSlug,
     oneWayFare: r.oneWayFare,
   }));
 }
 
-export function rowToVehicleClass(r: Row): VehicleClass {
-  return {
-    id: r.id,
-    slug: r.slug,
-    name: r.name,
-    description: r.description ?? "",
-    exampleModels: r.example_models ?? "",
-    maxPassengers: num(r.max_passengers),
-    maxLuggage: num(r.max_luggage),
-    hourlyRate: num(r.hourly_rate),
-    minHours: num(r.min_hours),
-    baseFare: num(r.base_fare),
-    perMileRate: num(r.per_mile_rate),
-  };
-}
-
-export function rowToFlatRate(r: Row): FlatRate {
-  return {
-    id: r.id,
-    airportCode: r.airport_code as AirportCode,
-    cityZone: r.city_zone,
-    vehicleClassId: r.vehicle_class_id,
-    vehicleSlug: (r.vehicle_classes?.slug ?? "sedan") as VehicleSlug,
-    oneWayFare: num(r.one_way_fare),
-  };
-}
-
-export function rowToDriver(r: Row): Driver {
-  return {
-    id: r.id,
-    fullName: r.full_name,
-    phone: r.phone,
-    email: r.email ?? null,
-    licenseNumber: r.license_number ?? null,
-    status: r.status ?? "available",
-  };
-}
-
 export function rowToVehicle(r: Row): FleetVehicle {
   return {
     id: r.id,
-    vehicleClassId: r.vehicle_class_id,
-    vehicleSlug: (r.vehicle_classes?.slug ?? "sedan") as VehicleSlug,
+    vehicleClassId: vehicleClassId(r.vehicle_slug),
+    vehicleSlug: r.vehicle_slug,
     makeModel: r.make_model,
     plateNumber: r.plate_number,
     year: num(r.year),
@@ -97,8 +59,8 @@ export function rowToBooking(r: Row): Booking {
     bookingRef: r.booking_ref,
     serviceType: r.service_type,
     tripType: r.trip_type,
-    vehicleClassId: r.vehicle_class_id,
-    vehicleSlug: (r.vehicle_classes?.slug ?? "sedan") as VehicleSlug,
+    vehicleClassId: vehicleClassId(r.vehicle_slug),
+    vehicleSlug: r.vehicle_slug,
     customerName: r.customer_name,
     customerEmail: r.customer_email,
     customerPhone: r.customer_phone,
@@ -138,20 +100,19 @@ export function rowToBookingView(r: Row): BookingView {
   const b = rowToBooking(r);
   return {
     ...b,
-    driver: r.drivers ? { id: r.drivers.id, fullName: r.drivers.full_name, phone: r.drivers.phone } : null,
-    vehicle: r.vehicles
-      ? { id: r.vehicles.id, makeModel: r.vehicles.make_model, plateNumber: r.vehicles.plate_number }
-      : null,
+    driver: r.driver_name ? { id: r.driver_id, fullName: r.driver_name, phone: r.driver_phone } : null,
+    vehicle: r.vehicle_plate ? { id: r.vehicle_id, makeModel: r.vehicle_make_model, plateNumber: r.vehicle_plate } : null,
   };
 }
 
 /** Booking (app model) → database row for insert. */
 export function bookingToRow(b: Booking): Row {
   return {
+    id: b.id,
     booking_ref: b.bookingRef,
     service_type: b.serviceType,
     trip_type: b.tripType,
-    vehicle_class_id: b.vehicleClassId,
+    vehicle_slug: b.vehicleSlug,
     customer_name: b.customerName,
     customer_email: b.customerEmail,
     customer_phone: b.customerPhone,
@@ -168,16 +129,17 @@ export function bookingToRow(b: Booking): Row {
     flight_status: b.flightStatus,
     return_pickup_at: b.returnPickupAt,
     return_flight_number: b.returnFlightNumber,
-    meet_and_greet: b.meetAndGreet,
+    meet_and_greet: b.meetAndGreet ? 1 : 0,
     child_seats: b.childSeats,
     notes: b.notes,
     estimated_fare: b.estimatedFare,
     final_fare: b.finalFare,
     distance_miles: b.distanceMiles,
     pricing_method: b.pricingMethod,
-    is_quote: b.isQuote,
+    is_quote: b.isQuote ? 1 : 0,
     payment_status: b.paymentStatus,
     status: b.status,
+    created_at: b.createdAt,
   };
 }
 
@@ -201,10 +163,7 @@ export function bookingPatchToRow(patch: Partial<Booking>): Row {
   const row: Row = {};
   for (const [k, v] of Object.entries(patch)) {
     const col = map[k];
-    if (col && v !== undefined) row[col] = v;
+    if (col && v !== undefined) row[col] = typeof v === "boolean" ? Number(v) : v;
   }
   return row;
 }
-
-export const BOOKING_VIEW_SELECT =
-  "*, vehicle_classes(slug), drivers(id, full_name, phone), vehicles(id, make_model, plate_number)";

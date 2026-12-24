@@ -37,6 +37,7 @@ import {
   type VehicleCategory,
   type VehicleSlug,
 } from "@/lib/config";
+import { publicEnv } from "@/lib/env";
 import { ApiError, LIVE_DATA, confirmPayment, createBooking, fetchQuote, startPayment, type PaymentStart } from "@/lib/client/api";
 import { defaultPickupLocal, formatDateLong, isoToZonedLocal, zonedLocalToIso } from "@/lib/format";
 import { formatUSD, type ServiceType, type TripType } from "@/lib/pricing";
@@ -231,7 +232,7 @@ export function BookingFlow() {
   const [submitting, setSubmitting] = useState<"book" | "quote" | null>(null);
   const [booking, setBooking] = useState<Booking | null>(null);
   const [payment, setPayment] = useState<PaymentStart | null>(null);
-  const [done, setDone] = useState<{ kind: "paid" | "quote"; booking: Booking; emailed: boolean } | null>(null);
+  const [done, setDone] = useState<{ kind: "paid" | "quote" | "requested"; booking: Booking; emailed: boolean } | null>(null);
 
   const airport = getAirport(form.airportCode);
   const isAirport = isAirportService(form.serviceType);
@@ -335,6 +336,11 @@ export function BookingFlow() {
       }
       setBooking(result.booking);
       const pay = await startPayment(result.booking.bookingRef, input);
+      if (LIVE_DATA && pay.demo) {
+        // Online payment isn't set up: the booking is saved unpaid for dispatch to confirm.
+        setDone({ kind: "requested", booking: result.booking, emailed: false });
+        return;
+      }
       setPayment(pay);
     } catch (err) {
       const e = err as ApiError;
@@ -782,7 +788,7 @@ export function BookingFlow() {
                 ) : (
                   <div className="flex flex-col gap-3 sm:flex-row">
                     <Button size="lg" className="flex-1" onClick={() => submit("book")} loading={submitting === "book"} disabled={!quote || submitting !== null}>
-                      Book now <ArrowRight className="h-4 w-4" />
+                      {LIVE_DATA && !publicEnv.stripePublishableKey ? "Request this ride" : "Book now"} <ArrowRight className="h-4 w-4" />
                     </Button>
                     <Button
                       size="lg"
@@ -963,20 +969,22 @@ function DemoPayment({ amount, onPay }: { amount: number; onPay: () => Promise<v
   );
 }
 
-function BookingDone({ done }: { done: { kind: "paid" | "quote"; booking: Booking; emailed: boolean } }) {
+function BookingDone({ done }: { done: { kind: "paid" | "quote" | "requested"; booking: Booking; emailed: boolean } }) {
   const b = done.booking;
   const trackHref = `/track?ref=${encodeURIComponent(b.bookingRef)}&contact=${encodeURIComponent(b.customerEmail)}`;
   return (
     <motion.div initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} className="card-lux mx-auto max-w-2xl p-8 text-center sm:p-12">
       <CheckCircle2 className="mx-auto h-14 w-14 text-brand" />
-      <h2 className="heading-lux mt-5 text-4xl">{done.kind === "paid" ? "Your ride is confirmed" : "Your quote is saved"}</h2>
+      <h2 className="heading-lux mt-5 text-4xl">{done.kind === "paid" ? "Your ride is confirmed" : done.kind === "requested" ? "Your request is in" : "Your quote is saved"}</h2>
       <p className="mt-3 text-ivory-dim">
         {done.kind === "paid"
           ? "Thank you. Your chauffeur will be assigned shortly and will text you on the day."
+          : done.kind === "requested"
+            ? "Nothing has been charged. Dispatch will confirm your ride and arrange payment."
           : LIVE_DATA && done.emailed
             ? `We emailed the full breakdown to ${b.customerEmail}.`
             : LIVE_DATA
-              ? "Email delivery isn't configured yet, but your quote is saved under the reference below."
+              ? "Your quote is saved under the reference below. Keep it to find your quote again."
               : "Demo Mode: the quote email is printed in the server console instead of being sent."}
       </p>
       <div className="mx-auto mt-8 max-w-sm rounded-2xl border border-brand/40 bg-brand/[0.06] p-5">

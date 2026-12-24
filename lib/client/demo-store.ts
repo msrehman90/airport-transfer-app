@@ -1,15 +1,15 @@
 "use client";
 
 import { DEMO_DRIVERS, DEMO_VEHICLES, getAirport, getVehicleSeed } from "../config";
-import { demoVehicleClassId, seedFlatRates, seedVehicleClasses } from "../mappers";
+import { vehicleClassId, seedFlatRates, seedVehicleClasses } from "../mappers";
 import { calculateQuote } from "../pricing";
 import type { Booking, BookingView, Driver, FleetVehicle } from "../types";
 
 /**
- * LocalStorage "database" used when Supabase is not configured.
+ * LocalStorage "database" used when the app runs without its database.
  * Fares are always computed by the server (/api/quote, /api/bookings); this store
- * only persists the results so /book, /track, /admin and /driver share state
- * inside one browser.
+ * only persists the results so /book and /track share state inside one
+ * browser.
  */
 
 const STORAGE_KEY = "rz_demo_db_v1";
@@ -20,7 +20,6 @@ export interface DemoDB {
   bookings: Booking[];
   drivers: Driver[];
   vehicles: FleetVehicle[];
-  flatRateOverrides: Record<string, number>;
 }
 
 function hoursFromNow(h: number): string {
@@ -47,7 +46,7 @@ function sampleBooking(partial: Partial<Booking> & Pick<Booking, "bookingRef" | 
   return {
     id: `bk-${partial.bookingRef}`,
     tripType: "one_way",
-    vehicleClassId: demoVehicleClassId(partial.vehicleSlug),
+    vehicleClassId: vehicleClassId(partial.vehicleSlug),
     customerName: "Demo Customer",
     customerEmail: "demo@example.com",
     customerPhone: "+1 (202) 555-0100",
@@ -151,12 +150,11 @@ function seedDB(): DemoDB {
     drivers: DEMO_DRIVERS.map((d) => ({ ...d, status: "available" })),
     vehicles: DEMO_VEHICLES.map((v) => ({
       ...v,
-      vehicleClassId: demoVehicleClassId(v.vehicleSlug),
+      vehicleClassId: vehicleClassId(v.vehicleSlug),
       vehicleSlug: v.vehicleSlug,
       driverId: v.driverId,
       status: "active",
     })),
-    flatRateOverrides: {},
   };
 }
 
@@ -198,12 +196,6 @@ export function saveDemoDB(db: DemoDB): void {
   } catch {
     // quota exceeded / private mode → keep in memory only
   }
-}
-
-export function resetDemoDB(): DemoDB {
-  const fresh = seedDB();
-  saveDemoDB(fresh);
-  return fresh;
 }
 
 /** Subscribe to changes from this tab and other tabs. */
@@ -252,38 +244,6 @@ export function demoFindByRef(ref: string): BookingView | null {
   return b ? toView(db, b) : null;
 }
 
-export function demoListBookings(): BookingView[] {
-  const db = loadDemoDB();
-  return [...db.bookings]
-    .sort((a, b) => Date.parse(a.scheduledPickupAt) - Date.parse(b.scheduledPickupAt))
-    .map((b) => toView(db, b));
-}
-
-export function demoAddDriver(input: Omit<Driver, "id" | "status">): Driver {
-  const db = loadDemoDB();
-  const driver: Driver = { ...input, id: `drv-${crypto.randomUUID().slice(0, 8)}`, status: "available" };
-  db.drivers.push(driver);
-  saveDemoDB(db);
-  return driver;
-}
-
-export function demoSetFlatRate(key: string, fare: number): void {
-  const db = loadDemoDB();
-  db.flatRateOverrides = { ...db.flatRateOverrides, [key]: fare };
-  saveDemoDB(db);
-}
-
-export function demoFlatRateOverrides(): Record<string, number> {
-  return loadDemoDB().flatRateOverrides;
-}
-
 export function demoCatalog() {
-  const overrides = demoFlatRateOverrides();
-  return {
-    vehicleClasses: seedVehicleClasses(),
-    flatRates: seedFlatRates().map((r) => {
-      const o = overrides[`${r.airportCode}|${r.cityZone}|${r.vehicleSlug}`];
-      return typeof o === "number" ? { ...r, oneWayFare: o } : r;
-    }),
-  };
+  return { vehicleClasses: seedVehicleClasses(), flatRates: seedFlatRates() };
 }

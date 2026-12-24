@@ -23,49 +23,30 @@ import {
   getVehicleSeed,
 } from "@/lib/config";
 import {
-  LIVE_DATA,
-  adminAddDriver,
+  adminAddVehicle,
   adminSaveFlatRate,
   adminUpdateBooking,
   fetchAdminData,
-  getSession,
-  logout,
   type AdminBookingPatch,
   type AdminData,
   type SessionInfo,
 } from "@/lib/client/api";
-import { subscribeDemoDB } from "@/lib/client/demo-store";
 import { bookingsToCsv, downloadCsv } from "@/lib/csv";
 import { formatDateTime, isoToZonedLocal } from "@/lib/format";
 import { formatUSD, type ServiceType } from "@/lib/pricing";
 import type { BookingStatus, BookingView } from "@/lib/types";
-import { PasscodeLogin } from "../auth/PasscodeLogin";
+import { AccountGate } from "../auth/AccountGate";
 import { Alert, Button, Field, PaymentBadge, Spinner, StatusBadge, cn } from "../ui";
+import { TeamPanel } from "./TeamPanel";
 
-type Tab = "bookings" | "drivers" | "rates";
+type Tab = "bookings" | "drivers" | "rates" | "team";
 type Range = "upcoming" | "today" | "past" | "all";
 
 export function AdminClient() {
-  const [session, setSession] = useState<SessionInfo | null | undefined>(undefined);
-
-  useEffect(() => {
-    getSession()
-      .then((s) => setSession(s?.role === "admin" ? s : null))
-      .catch(() => setSession(null));
-  }, []);
-
-  if (session === undefined) {
-    return (
-      <div className="flex justify-center py-24">
-        <Spinner />
-      </div>
-    );
-  }
-  if (!session) return <PasscodeLogin role="admin" onSignedIn={setSession} />;
-  return <Dashboard onSignOut={() => logout().finally(() => setSession(null))} />;
+  return <AccountGate area="dispatch">{(session, signOut) => <Dashboard session={session} onSignOut={signOut} />}</AccountGate>;
 }
 
-function Dashboard({ onSignOut }: { onSignOut: () => void }) {
+function Dashboard({ session, onSignOut }: { session: SessionInfo; onSignOut: () => void }) {
   const [data, setData] = useState<AdminData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("bookings");
@@ -85,7 +66,6 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
 
   useEffect(() => {
     load();
-    if (!LIVE_DATA) return subscribeDemoDB(load);
     const id = setInterval(load, 60_000);
     return () => clearInterval(id);
   }, [load]);
@@ -94,7 +74,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
     <div className="container-lux py-10">
       <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="eyebrow">Dispatch</p>
+          <p className="text-sm text-ivory-dim">Signed in as {session.fullName}</p>
           <h1 className="heading-lux mt-2 text-4xl">Operations dashboard</h1>
         </div>
         <div className="flex gap-2">
@@ -107,12 +87,13 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
         </div>
       </div>
 
-      <div className="mb-6 flex gap-1 rounded-full border border-line bg-ink-2 p-1 sm:w-fit" role="tablist">
+      <div className="no-scrollbar mb-6 flex gap-1 overflow-x-auto rounded-full border border-line bg-ink-2 p-1 sm:w-fit" role="tablist">
         {(
           [
             ["bookings", "Bookings"],
             ["drivers", "Drivers & Fleet"],
             ["rates", "Flat Rates"],
+            ...(session.role === "owner" ? [["team", "Team"]] : []),
           ] as [Tab, string][]
         ).map(([id, label]) => (
           <button
@@ -121,7 +102,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
             aria-selected={tab === id}
             onClick={() => setTab(id)}
             className={cn(
-              "flex-1 rounded-full px-4 py-2 text-sm transition-colors sm:flex-none",
+              "flex-1 whitespace-nowrap rounded-full px-4 py-2 text-sm transition-colors sm:flex-none",
               tab === id ? "bg-brand text-ink" : "text-ivory-dim hover:text-ivory",
             )}
           >
@@ -143,8 +124,10 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
         <BookingsPanel data={data} onChanged={load} />
       ) : tab === "drivers" ? (
         <DriversPanel data={data} onChanged={load} />
-      ) : (
+      ) : tab === "rates" ? (
         <RatesPanel data={data} onChanged={load} />
+      ) : (
+        <TeamPanel onChanged={load} />
       )}
     </div>
   );
@@ -193,7 +176,7 @@ function BookingsPanel({ data, onChanged }: { data: AdminData; onChanged: () => 
     return {
       today: active.filter((b) => sameServiceDay(b.adjustedPickupAt ?? b.scheduledPickupAt, now)).length,
       unassigned: active.filter(
-        (b) => !b.driverId && b.status !== "completed" && b.paymentStatus === "paid" && Date.parse(b.scheduledPickupAt) > now.getTime(),
+        (b) => !b.driverId && b.status !== "completed" && !b.isQuote && Date.parse(b.scheduledPickupAt) > now.getTime(),
       ).length,
       delayed: active.filter((b) => b.flightStatus === "delayed" || b.flightStatus === "cancelled").length,
       revenue: data.bookings.filter((b) => b.paymentStatus === "paid").reduce((s, b) => s + (b.finalFare ?? b.estimatedFare), 0),
@@ -204,7 +187,7 @@ function BookingsPanel({ data, onChanged }: { data: AdminData; onChanged: () => 
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat icon={CalendarClock} label="Rides today" value={String(stats.today)} />
-        <Stat icon={UserX} label="Paid & unassigned" value={String(stats.unassigned)} tone={stats.unassigned > 0 ? "warning" : undefined} />
+        <Stat icon={UserX} label="Needs a driver" value={String(stats.unassigned)} tone={stats.unassigned > 0 ? "warning" : undefined} />
         <Stat icon={Plane} label="Flight alerts" value={String(stats.delayed)} tone={stats.delayed > 0 ? "warning" : undefined} />
         <Stat icon={DollarSign} label="Paid revenue" value={formatUSD(stats.revenue)} />
       </div>
@@ -526,7 +509,8 @@ function BookingRow({
 /* ------------------------------ Drivers & fleet ----------------------------- */
 
 function DriversPanel({ data, onChanged }: { data: AdminData; onChanged: () => void }) {
-  const [form, setForm] = useState({ fullName: "", phone: "", email: "", licenseNumber: "" });
+  const empty = { vehicleSlug: "sedan", makeModel: "", plateNumber: "", year: String(new Date().getFullYear()), driverId: "" };
+  const [form, setForm] = useState(empty);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -543,8 +527,8 @@ function DriversPanel({ data, onChanged }: { data: AdminData; onChanged: () => v
     setSaving(true);
     setError(null);
     try {
-      await adminAddDriver(form);
-      setForm({ fullName: "", phone: "", email: "", licenseNumber: "" });
+      await adminAddVehicle({ ...form, year: Number(form.year), driverId: form.driverId || null });
+      setForm(empty);
       onChanged();
     } catch (err) {
       setError((err as Error).message);
@@ -567,6 +551,9 @@ function DriversPanel({ data, onChanged }: { data: AdminData; onChanged: () => v
               </tr>
             </thead>
             <tbody>
+              {data.drivers.length === 0 && (
+                <tr><td colSpan={4} className="px-5 py-6 text-ivory-dim">No approved drivers yet. Drivers sign up at /driver, then the owner approves them under Team.</td></tr>
+              )}
               {data.drivers.map((d) => (
                 <tr key={d.id} className="border-b border-line/60 last:border-0">
                   <td className="px-5 py-3">
@@ -592,6 +579,9 @@ function DriversPanel({ data, onChanged }: { data: AdminData; onChanged: () => v
               </tr>
             </thead>
             <tbody>
+              {data.vehicles.length === 0 && (
+                <tr><td colSpan={4} className="px-5 py-6 text-ivory-dim">No vehicles yet. Add your first one with the form.</td></tr>
+              )}
               {data.vehicles.map((v) => (
                 <tr key={v.id} className="border-b border-line/60 last:border-0">
                   <td className="px-5 py-3 font-mono text-brand">{v.plateNumber}</td>
@@ -608,22 +598,36 @@ function DriversPanel({ data, onChanged }: { data: AdminData; onChanged: () => v
       </div>
 
       <form onSubmit={add} className="card-lux h-fit space-y-4 p-6">
-        <p className="eyebrow">Add chauffeur</p>
-        <Field label="Full name" htmlFor="nd-name">
-          <input id="nd-name" className="input-lux" value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} required />
+        <h2 className="heading-lux text-2xl">Add a vehicle</h2>
+        <Field label="Class" htmlFor="nv-class">
+          <select id="nv-class" className="input-lux" value={form.vehicleSlug} onChange={(e) => setForm({ ...form, vehicleSlug: e.target.value })}>
+            {data.vehicleClasses.map((v) => (
+              <option key={v.slug} value={v.slug}>{v.name}</option>
+            ))}
+          </select>
         </Field>
-        <Field label="Phone" htmlFor="nd-phone">
-          <input id="nd-phone" className="input-lux" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} required />
+        <Field label="Make and model" htmlFor="nv-model">
+          <input id="nv-model" className="input-lux" value={form.makeModel} onChange={(e) => setForm({ ...form, makeModel: e.target.value })} required />
         </Field>
-        <Field label="Email (for flight alerts)" htmlFor="nd-email">
-          <input id="nd-email" type="email" className="input-lux" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-        </Field>
-        <Field label="License number" htmlFor="nd-lic">
-          <input id="nd-lic" className="input-lux" value={form.licenseNumber} onChange={(e) => setForm({ ...form, licenseNumber: e.target.value })} />
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Plate" htmlFor="nv-plate">
+            <input id="nv-plate" className="input-lux uppercase" value={form.plateNumber} onChange={(e) => setForm({ ...form, plateNumber: e.target.value })} required />
+          </Field>
+          <Field label="Year" htmlFor="nv-year">
+            <input id="nv-year" className="input-lux" inputMode="numeric" value={form.year} onChange={(e) => setForm({ ...form, year: e.target.value })} required />
+          </Field>
+        </div>
+        <Field label="Usual driver" htmlFor="nv-driver">
+          <select id="nv-driver" className="input-lux" value={form.driverId} onChange={(e) => setForm({ ...form, driverId: e.target.value })}>
+            <option value="">None</option>
+            {data.drivers.map((d) => (
+              <option key={d.id} value={d.id}>{d.fullName}</option>
+            ))}
+          </select>
         </Field>
         {error && <Alert tone="error">{error}</Alert>}
         <Button type="submit" className="w-full" loading={saving}>
-          <Plus className="h-4 w-4" /> Add chauffeur
+          <Plus className="h-4 w-4" /> Add vehicle
         </Button>
       </form>
     </div>
@@ -635,8 +639,7 @@ function DriversPanel({ data, onChanged }: { data: AdminData; onChanged: () => v
 function RatesPanel({ data, onChanged }: { data: AdminData; onChanged: () => void }) {
   const [airport, setAirport] = useState<string>("DCA");
   const [vehicleSlug, setVehicleSlug] = useState<string>("sedan");
-  const vehicleClass = data.vehicleClasses.find((v) => v.slug === vehicleSlug);
-
+  
   const current = useMemo(() => {
     const map = new Map<string, number>();
     for (const r of data.flatRates) if (r.airportCode === airport && r.vehicleSlug === vehicleSlug) map.set(r.cityZone, r.oneWayFare);
@@ -665,12 +668,6 @@ function RatesPanel({ data, onChanged }: { data: AdminData; onChanged: () => voi
           </select>
         </Field>
       </div>
-      {!LIVE_DATA && (
-        <Alert tone="info">
-          Demo Mode: rate edits are saved in this browser and used by the server for demo quotes only. With Supabase connected they are saved to
-          the <code>flat_rates</code> table.
-        </Alert>
-      )}
       <div className="card-lux divide-y divide-line/60">
         {CITY_ZONES.map((z) => (
           <RateRow
@@ -678,8 +675,7 @@ function RatesPanel({ data, onChanged }: { data: AdminData; onChanged: () => voi
             zoneName={z.name}
             value={current.get(z.slug) ?? null}
             onSave={async (fare) => {
-              if (!vehicleClass) throw new Error("Unknown vehicle class");
-              await adminSaveFlatRate({ airportCode: airport, cityZone: z.slug, vehicleClassId: vehicleClass.id, vehicleSlug, oneWayFare: fare });
+              await adminSaveFlatRate({ airportCode: airport, cityZone: z.slug, vehicleSlug, oneWayFare: fare });
               onChanged();
             }}
           />

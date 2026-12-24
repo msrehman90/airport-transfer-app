@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { serverEnv } from "@/lib/env";
 import { evaluateCancellation } from "@/lib/policy";
 import { toCents } from "@/lib/pricing";
 import { publicBooking } from "@/lib/server/bookings";
 import { sendCancellationEmail } from "@/lib/server/email";
+import { databaseReady } from "@/lib/server/db";
 import { handleRouteError, jsonError, readJson } from "@/lib/server/http";
 import { getBookingByRef, updateBooking } from "@/lib/server/repo";
 import { getStripe } from "@/lib/server/stripe";
@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
  * Enforces the 24-hour policy (or airline-cancellation override) and refunds via Stripe.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ ref: string }> }) {
-  if (!serverEnv.supabaseReady()) {
+  if (!databaseReady()) {
     return jsonError("Cancellations are handled in the browser in Demo Mode.", 409, { demo: true });
   }
   const { ref } = await params;
