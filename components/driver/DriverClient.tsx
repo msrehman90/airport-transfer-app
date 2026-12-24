@@ -119,7 +119,8 @@ function DutyBoard({ name, onSignOut }: { name: string; onSignOut: () => void })
           <p className="text-sm text-ivory-dim">Your rides</p>
           <h1 className="heading-lux mt-1 text-3xl">{name}</h1>
         </div>
-        <div className="flex gap-1">
+        <div className="flex flex-wrap items-center justify-end gap-1">
+          <Link href="/driver/documents" className="px-3 py-2 text-xs font-semibold text-brand-light hover:underline">My documents</Link>
           <Button variant="ghost" size="sm" onClick={load} loading={refreshing} aria-label="Refresh rides">
             <RefreshCw className="h-4 w-4" />
           </Button>

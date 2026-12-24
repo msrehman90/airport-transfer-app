@@ -21,7 +21,7 @@ function sql(command) {
 
 function client() {
   let cookie = "";
-  return async (method, path, body, headers = {}) => {
+  const send = async (method, path, body, headers = {}) => {
     const res = await fetch(BASE + path, {
       method,
       headers: { "content-type": "application/json", origin: BASE, cookie, ...headers },
@@ -31,6 +31,8 @@ function client() {
     if (set) cookie = set.split(";")[0];
     return { status: res.status, data: await res.json().catch(() => ({})), setCookie: set };
   };
+  send.raw = (method, path, body) => fetch(BASE + path, { method, headers: { "content-type": "text/plain", origin: BASE, cookie }, body });
+  return send;
 }
 
 async function book(as) {
@@ -65,9 +67,17 @@ test("accounts, approval and ride ownership", async (t) => {
   await t.test("a new account can't sign in until approved", async () => {
     for (const [who, role] of [["owner", "staff"], ["staff", "staff"], ["ana", "driver"], ["ben", "driver"]]) {
       assert.equal((await guest("POST", "/api/auth/signup", { ...people[who], role })).status, 202);
-      const res = await signIn(client(), who);
-      assert.equal(res.status, 403);
-      assert.equal(res.setCookie, null);
+      const as = client();
+      const res = await signIn(as, who);
+      if (role === "staff") {
+        assert.equal(res.status, 403);
+        assert.equal(res.setCookie, null);
+        continue;
+      }
+      // Waiting drivers can reach their own documents and nothing else.
+      assert.deepEqual([res.status, res.data.session.approved], [200, false]);
+      assert.equal((await as("GET", "/api/driver/application")).status, 200);
+      for (const path of ["/api/driver/rides", "/api/admin/data", "/api/admin/accounts"]) assert.equal((await as("GET", path)).status, 401);
     }
   });
 
@@ -88,13 +98,83 @@ test("accounts, approval and ride ownership", async (t) => {
   const id = Object.fromEntries(Object.entries(people).map(([k, p]) => [k, accounts.find((a) => a.email === p.email)?.id]));
   assert.ok(!JSON.stringify(accounts).includes("pbkdf2"), "password hashes must never be returned");
 
+  const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(1_300_000, 7)]).toString("base64");
+  const PDF = Buffer.from("%PDF-1.4 test").toString("base64");
+  const KINDS = ["license_front", "license_back", "insurance", "registration", "car_front", "car_rear", "car_interior"];
+  const details = {
+    licenseExpires: "2099-01-01", insurer: "Test Insurer", policyNumber: "P-1", insuranceExpires: "2099-01-01", carMakeModel: "Test Sedan",
+    carYear: "2024", carColor: "Black", plateNumber: "test 1", seats: "5", registrationExpires: "2099-01-01",
+  };
+  const upload = (as, kind, body) => as.raw("PUT", `/api/driver/application/documents/${kind}`, body);
+  const approve = async (who) => {
+    const { applications } = (await owner("GET", "/api/admin/accounts")).data;
+    return owner("POST", `/api/admin/accounts/${id[who]}`, { action: "approve", submittedAt: applications[id[who]]?.submittedAt });
+  };
+
+  await t.test("a driver can't be approved without documents", async () => {
+    await signIn(ana, "ana");
+    await signIn(ben, "ben");
+    assert.equal((await approve("ana")).status, 409);
+    assert.equal((await upload(guest, "insurance", PDF)).status, 401);
+    assert.equal((await upload(ana, "insurance", Buffer.from("<script>alert(1)</script>").toString("base64"))).status, 415);
+    assert.equal((await upload(ana, "car_front", PDF)).status, 415);
+    assert.equal((await upload(ana, "passport", JPEG)).status, 404);
+    assert.equal((await upload(ana, "car_front", JPEG + JPEG)).status, 413);
+    for (const kind of KINDS.slice(1)) assert.equal((await upload(ana, kind, kind === "insurance" ? PDF : JPEG)).status, 200);
+    assert.equal((await ana("POST", "/api/driver/application", details)).status, 409);
+    assert.equal((await upload(ana, KINDS[0], JPEG)).status, 200);
+    const old = await ana("POST", "/api/driver/application", { ...details, insuranceExpires: "2020-01-01" });
+    assert.deepEqual([old.status, Object.keys(old.data.fieldErrors)], [400, ["insuranceExpires"]]);
+    assert.equal((await ana("POST", "/api/driver/application", details)).status, 200);
+    for (const kind of KINDS) assert.equal((await upload(ben, kind, JPEG)).status, 200);
+    assert.equal((await ben("POST", "/api/driver/application", details)).status, 200);
+  });
+
+  await t.test("changed documents have to be checked again", async () => {
+    const seen = (await owner("GET", "/api/admin/accounts")).data.applications[id.ana].submittedAt;
+    await upload(ana, "insurance", PDF);
+    assert.equal((await approve("ana")).status, 409);
+    await ana("POST", "/api/driver/application", details);
+    assert.equal((await owner("POST", `/api/admin/accounts/${id.ana}`, { action: "approve", submittedAt: seen })).status, 409);
+
+    assert.equal((await owner("POST", `/api/admin/accounts/${id.ana}`, { action: "changes", note: "The insurance photo is blurry" })).status, 200);
+    assert.equal((await ana("GET", "/api/driver/application")).data.application.reviewNote, "The insurance photo is blurry");
+    assert.equal((await approve("ana")).status, 409);
+    assert.equal((await ana("POST", "/api/driver/application", details)).status, 200);
+  });
+
   await t.test("the owner approves people", async () => {
     for (const who of ["staff", "ana", "ben"]) {
-      assert.equal((await owner("POST", `/api/admin/accounts/${id[who]}`, { action: "approve" })).status, 200);
+      assert.equal((await approve(who)).status, 200);
     }
     assert.equal((await signIn(staff, "staff")).status, 200);
     assert.equal((await signIn(ana, "ana")).status, 200);
     assert.equal((await signIn(ben, "ben")).status, 200);
+  });
+
+  await t.test("only the driver and the owner can open a driver's files", async () => {
+    const path = `/api/admin/accounts/${id.ana}/documents/license_front`;
+    for (const as of [guest, ana, ben, staff]) assert.equal((await as("GET", path)).status, 401);
+    const file = await owner.raw("GET", path);
+    assert.deepEqual([file.status, file.headers.get("content-type"), file.headers.get("cache-control")], [200, "image/jpeg", "private, no-store"]);
+    assert.equal(Buffer.from(await file.arrayBuffer()).toString("base64"), JPEG);
+    assert.match((await owner.raw("GET", path.replace("license_front", "insurance"))).headers.get("content-disposition"), /^attachment/);
+    assert.equal((await ana.raw("GET", "/api/driver/application/documents/license_front")).status, 200);
+    assert.equal((await staff("GET", "/api/driver/application")).status, 401);
+    assert.ok(!JSON.stringify((await staff("GET", "/api/admin/data")).data).includes("Test Insurer"));
+  });
+
+  await t.test("declining a driver deletes their files", async () => {
+    sql("DELETE FROM rate_limits");
+    const eve = client();
+    people.eve = person("eve");
+    await guest("POST", "/api/auth/signup", { ...people.eve, role: "driver" });
+    await signIn(eve, "eve");
+    await upload(eve, "license_front", JPEG);
+    const eveId = sql(`SELECT id FROM accounts WHERE email = '${people.eve.email}'`)[0].id;
+    assert.equal((await owner("POST", `/api/admin/accounts/${eveId}`, { action: "decline" })).status, 200);
+    assert.equal(sql(`SELECT COUNT(*) AS n FROM driver_documents WHERE account_id = '${eveId}'`)[0].n, 0);
+    assert.equal((await eve("GET", "/api/driver/application")).status, 401);
   });
 
   const first = await book(guest);

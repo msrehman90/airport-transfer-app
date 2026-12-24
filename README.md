@@ -55,6 +55,8 @@ There are no shared passcodes. Everyone has their own account, which is useless 
 | `owner` | Everything staff can do, plus approve, decline and turn off accounts and create password links |
 
 - Drivers sign up at `/driver`, staff at `/admin`. The owner approves them under **Team**.
+- A driver can't be approved until they send their license (both sides), insurance, registration and car photos, with none expired. A waiting driver can sign in, but only to add their own documents.
+- Only the driver and the owner can open those files; staff can't. They're stored in D1 (`driver_documents`), photos are resized in the browser first, and declining a driver deletes them. Approved drivers replace files at `/driver/documents`.
 - The server reads role, approval and ride ownership from the database on every request. Driver queries filter on `driver_id`, so another driver's link returns the same "not found" as a ride that doesn't exist.
 - Passwords are hashed with PBKDF2. Session and reset tokens are stored only as hashes. Sign-in attempts are limited.
 

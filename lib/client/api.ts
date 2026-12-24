@@ -1,6 +1,7 @@
 "use client";
 
 import { publicEnv } from "../env";
+import type { DocumentKind, DriverApplication, DriverDetails } from "../driver-application";
 import { evaluateCancellation, type CancellationDecision } from "../policy";
 import type { Account, AccountRole, Booking, BookingStatus, BookingView, Driver, DriverRide, FlatRate, FleetVehicle, FlightStatusResult, QuoteResult, VehicleClass } from "../types";
 import { contactMatches, type BookingInput, type TripInput } from "../validation";
@@ -171,6 +172,8 @@ export interface SessionInfo {
   id: string;
   role: AccountRole;
   fullName: string;
+  /** False for a driver who is still waiting for approval. */
+  approved: boolean;
 }
 
 export async function getSession(): Promise<SessionInfo | null> {
@@ -198,6 +201,26 @@ export async function resetPassword(token: string, password: string): Promise<vo
 
 export async function logout(): Promise<void> {
   await request("/api/auth", { method: "DELETE" });
+}
+
+/* ----------------------------- Driver documents ----------------------------- */
+
+const APPLICATION = "/api/driver/application";
+
+export const myDocumentUrl = (kind: DocumentKind) => `${APPLICATION}/documents/${kind}`;
+export const driverDocumentUrl = (accountId: string, kind: DocumentKind) => `/api/admin/accounts/${accountId}/documents/${kind}`;
+
+export async function fetchApplication(): Promise<DriverApplication> {
+  return (await request<{ application: DriverApplication }>(APPLICATION)).application;
+}
+
+export async function uploadDocument(kind: DocumentKind, base64: string): Promise<DriverApplication> {
+  const init = { method: "PUT", headers: { "Content-Type": "text/plain" }, body: base64 };
+  return (await request<{ application: DriverApplication }>(myDocumentUrl(kind), init)).application;
+}
+
+export async function submitDriverApplication(details: Record<keyof DriverDetails, string>): Promise<DriverApplication> {
+  return (await request<{ application: DriverApplication }>(APPLICATION, { method: "POST", body: JSON.stringify(details) })).application;
 }
 
 /* --------------------------------- Dispatch -------------------------------- */
@@ -234,14 +257,14 @@ export async function adminSaveFlatRate(rate: { airportCode: string; cityZone: s
 
 /* ---------------------------- Accounts (owner only) ------------------------- */
 
-export type AccountAction = "approve" | "decline" | "disable" | "reset";
+export type AccountAction = "approve" | "changes" | "decline" | "disable" | "reset";
 
-export async function fetchAccounts(): Promise<Account[]> {
-  return (await request<{ accounts: Account[] }>("/api/admin/accounts")).accounts;
+export async function fetchAccounts(): Promise<{ accounts: Account[]; applications: Record<string, DriverApplication> }> {
+  return request("/api/admin/accounts");
 }
 
-export async function updateAccount(id: string, action: AccountAction): Promise<{ link?: string }> {
-  return request(`/api/admin/accounts/${id}`, { method: "POST", body: JSON.stringify({ action }) });
+export async function updateAccount(id: string, action: AccountAction, extra: { submittedAt?: string | null; note?: string } = {}): Promise<{ link?: string }> {
+  return request(`/api/admin/accounts/${id}`, { method: "POST", body: JSON.stringify({ action, ...extra }) });
 }
 
 /* ---------------------------------- Driver --------------------------------- */

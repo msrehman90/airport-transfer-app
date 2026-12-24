@@ -1,6 +1,7 @@
 import "server-only";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { BRAND, SERVICE_TYPE_LABELS, getVehicleSeed } from "../config";
+import type { DriverDetails } from "../driver-application";
 import { serverEnv } from "../env";
 import { formatDateLong } from "../format";
 import { formatUSD } from "../pricing";
@@ -121,6 +122,25 @@ export function alertFlightChange(b: Booking, flightStatus: string, newPickupIso
   });
 }
 
+/** Says the documents are ready. The files and policy details stay on the site, out of email. */
+export function alertDriverDocuments(a: { fullName: string; phone: string; email: string; status: string }, d: DriverDetails): void {
+  const approved = a.status === "approved";
+  inBackground(
+    sendAlert({
+      subject: `${approved ? "Updated driver documents" : "Driver ready to check"}: ${a.fullName}`,
+      rows: [
+        ["Name", a.fullName],
+        ["Phone", a.phone],
+        ["Email", a.email],
+        ["Car", `${d.carYear} ${d.carMakeModel}, ${d.carColor}`],
+        ["Seats, including driver", d.seats],
+        ["Next step", approved ? "Check the new documents under Team." : "Check the documents under Team, then approve, send back or decline."],
+      ],
+      link: { label: "Check the documents", path: "/admin" },
+    }),
+  );
+}
+
 export function alertAccountRequest(a: { role: Exclude<AccountRole, "owner">; fullName: string; phone: string; email: string; licenseNumber: string | null }): void {
   const kind = a.role === "driver" ? "driver" : "staff";
   inBackground(
@@ -132,7 +152,7 @@ export function alertAccountRequest(a: { role: Exclude<AccountRole, "owner">; fu
         ["Email", a.email],
         ["License number", a.licenseNumber],
         ["Asking for", kind === "driver" ? "Driver account" : "Staff account (can see every booking and customer)"],
-        ["Next step", "Check that you know this person, then approve or decline under Team. They can't sign in until you do."],
+        ["Next step", kind === "driver" ? "Nothing yet. You'll get another email when they've sent their license, insurance, registration and car photos." : "Check that you know this person, then approve or decline under Team. They can't sign in until you do."],
       ],
       link: { label: "Review the request", path: "/admin" },
     }),

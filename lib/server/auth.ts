@@ -3,7 +3,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { cookies, headers } from "next/headers";
 import type { NextResponse } from "next/server";
 import type { Account, AccountRole } from "../types";
-import { SESSION_HOURS, accountForSession } from "./accounts";
+import { SESSION_HOURS, accountForSession, signedInAccount } from "./accounts";
 import { databaseReady } from "./db";
 
 /** The __Host- prefix makes browsers insist on HTTPS and this exact site. Local http testing can't use it. */
@@ -34,6 +34,19 @@ export async function currentAccount(): Promise<Account | null> {
   if (!databaseReady()) return null;
   const token = await sessionToken();
   return token ? accountForSession(token) : null;
+}
+
+/** A driver, approved or still waiting. Use only for the driver's own documents. */
+export async function currentDriverOrApplicant(): Promise<Account | null> {
+  const account = await signedInOrWaiting();
+  return account?.role === "driver" ? account : null;
+}
+
+/** Who is signed in, including drivers waiting for approval. Never use this to grant access to anything else. */
+export async function signedInOrWaiting(): Promise<Account | null> {
+  if (!databaseReady()) return null;
+  const token = await sessionToken();
+  return token ? signedInAccount(token) : null;
 }
 
 export async function requireRole(...roles: AccountRole[]): Promise<Account | null> {

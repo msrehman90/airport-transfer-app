@@ -3,13 +3,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { fetchAccounts, updateAccount, type AccountAction } from "@/lib/client/api";
 import type { Account } from "@/lib/types";
+import { approvalBlocker, expiredItems, type DriverApplication } from "@/lib/driver-application";
 import { Alert, Button, Spinner, cn } from "../ui";
+import { DriverReview } from "./DriverReview";
 
 const ROLE = { driver: "Driver", staff: "Dispatch staff", owner: "Owner" } as const;
 
 /** Owner only: approve new accounts, turn access off, and create password links. */
 export function TeamPanel({ onChanged }: { onChanged: () => void }) {
   const [accounts, setAccounts] = useState<Account[] | null>(null);
+  const [applications, setApplications] = useState<Record<string, DriverApplication>>({});
+  const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -17,7 +21,9 @@ export function TeamPanel({ onChanged }: { onChanged: () => void }) {
 
   const load = useCallback(async () => {
     try {
-      setAccounts(await fetchAccounts());
+      const data = await fetchAccounts();
+      setAccounts(data.accounts);
+      setApplications(data.applications);
     } catch (err) {
       setError((err as Error).message);
     }
@@ -27,16 +33,18 @@ export function TeamPanel({ onChanged }: { onChanged: () => void }) {
     load();
   }, [load]);
 
-  async function act(account: Account, action: AccountAction) {
+  async function act(account: Account, action: AccountAction, note?: string) {
     setBusy(`${account.id}:${action}`);
     setError(null);
     setConfirming(null);
     try {
-      const { link: url } = await updateAccount(account.id, action);
+      const { link: url } = await updateAccount(account.id, action, { note, submittedAt: applications[account.id]?.submittedAt });
       if (url) setLink({ name: account.fullName, url });
+      if (action === "approve") setOpen(null);
       await load();
       onChanged();
     } catch (err) {
+      await load();
       setError((err as Error).message);
     } finally {
       setBusy(null);
@@ -47,9 +55,21 @@ export function TeamPanel({ onChanged }: { onChanged: () => void }) {
 
   const pending = accounts.filter((a) => a.status === "pending");
   const others = accounts.filter((a) => a.status !== "pending");
-  const button = (a: Account, action: AccountAction, label: string, variant: "primary" | "outline" | "danger" = "outline") => (
-    <Button size="sm" variant={variant} loading={busy === `${a.id}:${action}`} disabled={busy !== null} onClick={() => act(a, action)}>{label}</Button>
+  const button = (a: Account, action: AccountAction, label: string, variant: "primary" | "outline" | "danger" = "outline", disabled = false) => (
+    <Button size="sm" variant={variant} loading={busy === `${a.id}:${action}`} disabled={busy !== null || disabled} onClick={() => act(a, action)}>{label}</Button>
   );
+
+  const reviewButton = (a: Account) =>
+    applications[a.id] && (
+      <Button size="sm" variant="outline" aria-expanded={open === a.id} onClick={() => setOpen(open === a.id ? null : a.id)}>
+        {open === a.id ? "Close documents" : "Documents"}
+      </Button>
+    );
+  const review = (a: Account) =>
+    open === a.id && applications[a.id] ? (
+      <DriverReview accountId={a.id} app={applications[a.id]} busy={busy !== null} onSendBack={(note) => act(a, "changes", note)} />
+    ) : null;
+  const blockerFor = (a: Account) => (a.role === "driver" ? approvalBlocker(applications[a.id]) : null);
 
   return (
     <div className="space-y-8">
@@ -65,12 +85,13 @@ export function TeamPanel({ onChanged }: { onChanged: () => void }) {
 
       <section>
         <h2 className="heading-lux text-2xl">Waiting for approval</h2>
-        <p className="mt-1 text-sm text-ivory-dim">Check that you know each person before approving. Staff can see every booking and customer.</p>
+        <p className="mt-1 text-sm text-ivory-dim">Open a driver&apos;s documents and check them before approving. Staff can see every booking and customer, so approve only people you know.</p>
         <div className="card-lux mt-4 divide-y divide-line">
           {pending.length === 0 && <p className="p-6 text-ivory-dim">No one is waiting. Drivers can request an account at /driver and staff at /admin.</p>}
           {pending.map((a) => (
-            <Person key={a.id} account={a}>
-              {button(a, "approve", `Approve as ${a.role === "driver" ? "driver" : "staff"}`, "primary")}
+            <Person key={a.id} account={a} note={blockerFor(a)} below={review(a)}>
+              {reviewButton(a)}
+              {button(a, "approve", `Approve as ${a.role === "driver" ? "driver" : "staff"}`, "primary", blockerFor(a) !== null)}
               {button(a, "decline", "Decline")}
             </Person>
           ))}
@@ -81,7 +102,8 @@ export function TeamPanel({ onChanged }: { onChanged: () => void }) {
         <h2 className="heading-lux text-2xl">Accounts</h2>
         <div className="card-lux mt-4 divide-y divide-line">
           {others.map((a) => (
-            <Person key={a.id} account={a}>
+            <Person key={a.id} account={a} note={approvedNote(a, applications[a.id])} below={review(a)}>
+              {reviewButton(a)}
               {a.status === "approved" && button(a, "reset", "Password link")}
               {a.status === "disabled" && button(a, "approve", "Turn on")}
               {a.status === "approved" && a.role !== "owner" &&
@@ -102,7 +124,15 @@ export function TeamPanel({ onChanged }: { onChanged: () => void }) {
   );
 }
 
-function Person({ account: a, children }: { account: Account; children: React.ReactNode }) {
+function approvedNote(a: Account, app: DriverApplication | undefined): string | null {
+  if (a.role !== "driver" || a.status !== "approved") return null;
+  if (!app) return "No documents yet. Ask them to open My documents in the driver portal.";
+  const expired = expiredItems(app.details);
+  if (expired.length) return `Expired: ${expired.join(", ")}.`;
+  return app.submittedAt ? null : "The driver is changing their documents and hasn't sent them yet.";
+}
+
+function Person({ account: a, note, below, children }: { account: Account; note: string | null; below: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
       <div className={cn("min-w-0", a.status === "disabled" && "opacity-60")}>
@@ -113,8 +143,10 @@ function Person({ account: a, children }: { account: Account; children: React.Re
           {a.licenseNumber ? `, license ${a.licenseNumber}` : ""}
           {a.status === "disabled" ? ", turned off" : ""}
         </p>
+        {note && <p className="text-sm text-warning">{note}</p>}
       </div>
       <div className="flex flex-wrap gap-2">{children}</div>
+      {below}
     </div>
   );
 }

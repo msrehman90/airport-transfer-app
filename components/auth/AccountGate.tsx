@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { LIVE_DATA, getSession, login, logout, signup, type SessionInfo } from "@/lib/client/api";
 import { PASSWORD_MIN } from "@/lib/validation";
+import { DriverDocuments } from "../driver/DriverDocuments";
 import { Alert, Button, Field, Spinner } from "../ui";
 
 type Area = "driver" | "dispatch";
@@ -68,6 +69,7 @@ export function AccountGate({ area, children }: { area: Area; children: (session
       </Panel>
     );
   }
+  if (!session.approved) return <DriverDocuments session={session} onSignOut={signOut} />;
   return <>{children(session, signOut)}</>;
 }
 
@@ -104,6 +106,14 @@ function SignIn({ area, onSignedIn }: { area: Area; onSignedIn: (s: SessionInfo)
         return;
       }
       await signup({ ...form, role: area === "driver" ? "driver" : "staff" });
+      if (area === "driver") {
+        // Carry straight on to the documents. This fails if the email already had an account with another password.
+        const session = await login(form.email, form.password).catch(() => null);
+        if (session) {
+          onSignedIn(session);
+          return;
+        }
+      }
       setForm((f) => ({ ...f, password: "" }));
       setMode("sent");
     } catch (err) {
@@ -117,7 +127,7 @@ function SignIn({ area, onSignedIn }: { area: Area; onSignedIn: (s: SessionInfo)
     return (
       <Panel title="Request sent">
         <p className="text-ivory-dim">
-          Your account needs approval before you can sign in. If you already had an account with {form.email}, nothing has changed: sign
+          {area === "driver" ? "Sign in to add your documents." : "Your account needs approval before you can sign in."} If you already had an account with {form.email}, nothing has changed: sign
           in with your existing password.
         </p>
         <Button className="w-full" onClick={() => switchTo("in")}>
@@ -161,9 +171,12 @@ function SignIn({ area, onSignedIn }: { area: Area; onSignedIn: (s: SessionInfo)
             required
           />
         </Field>
+        {requesting && area === "driver" && (
+          <p className="text-sm text-ivory-dim">Next you&apos;ll add your license, insurance, registration and photos of your car.</p>
+        )}
         {error && <Alert tone="error">{error}</Alert>}
         <Button type="submit" className="w-full" loading={loading}>
-          {requesting ? "Send request" : "Sign in"}
+          {requesting ? (area === "driver" ? "Continue to documents" : "Send request") : "Sign in"}
         </Button>
       </form>
       <button

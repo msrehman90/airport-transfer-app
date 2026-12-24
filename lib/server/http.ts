@@ -16,6 +16,21 @@ export async function readJson(request: Request): Promise<unknown> {
   }
 }
 
+/** Sends a private file. PDFs download instead of opening inside the site. */
+export function documentResponse(file: { contentType: string; bytes: Buffer } | null, name: string) {
+  if (!file) return jsonError("File not found.", 404);
+  const pdf = file.contentType === "application/pdf";
+  return new NextResponse(new Uint8Array(file.bytes), {
+    headers: {
+      "Content-Type": file.contentType,
+      "Content-Disposition": pdf ? `attachment; filename="${name}.pdf"` : "inline",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "private, no-store",
+    },
+  });
+}
+
 /** Converts known error types into consistent JSON API errors. */
 export function handleRouteError(err: unknown) {
   if (err instanceof ZodError) {

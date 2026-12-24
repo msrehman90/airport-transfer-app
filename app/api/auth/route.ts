@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { checkCredentials, createSession, deleteSession, withinLimit } from "@/lib/server/accounts";
-import { clientIp, currentAccount, sameOrigin, sessionToken, setSessionCookie } from "@/lib/server/auth";
+import { clientIp, sameOrigin, sessionToken, setSessionCookie, signedInOrWaiting } from "@/lib/server/auth";
 import { databaseReady } from "@/lib/server/db";
 import { handleRouteError, jsonError, readJson } from "@/lib/server/http";
 import type { Account } from "@/lib/types";
@@ -8,12 +8,12 @@ import { loginSchema } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
-const sessionInfo = (a: Account) => ({ id: a.id, role: a.role, fullName: a.fullName });
+const sessionInfo = (a: Account) => ({ id: a.id, role: a.role, fullName: a.fullName, approved: a.status === "approved" });
 
 /** GET /api/auth — who is signed in. */
 export async function GET() {
   try {
-    const account = await currentAccount();
+    const account = await signedInOrWaiting();
     return NextResponse.json({ session: account ? sessionInfo(account) : null });
   } catch (err) {
     return handleRouteError(err);
@@ -38,7 +38,8 @@ export async function POST(request: Request) {
 
     const account = await checkCredentials(email, password);
     if (!account) return jsonError("Incorrect email or password.", 401);
-    if (account.status === "pending") return jsonError("Your account is waiting for approval.", 403);
+    // Waiting drivers get in only as far as their own documents (see currentDriverOrApplicant).
+    if (account.status === "pending" && account.role !== "driver") return jsonError("Your account is waiting for approval.", 403);
     if (account.status === "disabled") return jsonError("This account has been turned off. Contact dispatch.", 403);
 
     const response = NextResponse.json({ session: sessionInfo(account) });

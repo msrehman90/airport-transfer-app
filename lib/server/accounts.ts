@@ -89,11 +89,17 @@ export async function createSession(accountId: string): Promise<string> {
 
 /** Looked up on every request, so removing access takes effect immediately. */
 export async function accountForSession(token: string): Promise<Account | null> {
+  const account = await signedInAccount(token);
+  return account?.status === "approved" ? account : null;
+}
+
+/** Includes drivers still waiting for approval, who may only add their own documents. Anything else uses accountForSession. */
+export async function signedInAccount(token: string): Promise<Account | null> {
   const columns = ACCOUNT_COLUMNS.split(", ").map((c) => `a.${c}`).join(", ");
   const row = await requireDb()
     .prepare(
       `SELECT ${columns} FROM sessions s JOIN accounts a ON a.id = s.account_id
-       WHERE s.token_hash = ? AND s.expires_at > ? AND a.status = 'approved'`,
+       WHERE s.token_hash = ? AND s.expires_at > ? AND (a.status = 'approved' OR (a.status = 'pending' AND a.role = 'driver'))`,
     )
     .bind(hashToken(token), Date.now())
     .first();
@@ -116,11 +122,19 @@ export async function getAccount(id: string): Promise<Account | null> {
   return row ? rowToAccount(row) : null;
 }
 
-export async function approveAccount(id: string, ownerId: string): Promise<void> {
-  await requireDb()
-    .prepare("UPDATE accounts SET status = 'approved', approved_by = ?, approved_at = ? WHERE id = ? AND role <> 'owner'")
-    .bind(ownerId, new Date().toISOString(), id)
+/**
+ * `submittedAt` is the version of a new driver's documents the owner looked at.
+ * Returns false, changing nothing, if the driver has changed them since.
+ */
+export async function approveAccount(id: string, ownerId: string, submittedAt: string | null): Promise<boolean> {
+  const { meta } = await requireDb()
+    .prepare(
+      `UPDATE accounts SET status = 'approved', approved_by = ?, approved_at = ? WHERE id = ? AND role <> 'owner'
+       AND (role <> 'driver' OR status <> 'pending' OR EXISTS (SELECT 1 FROM driver_applications d WHERE d.account_id = accounts.id AND d.submitted_at = ?))`,
+    )
+    .bind(ownerId, new Date().toISOString(), id, submittedAt)
     .run();
+  return meta.changes > 0;
 }
 
 /** Signs the person out everywhere and puts rides they haven't started back in the unassigned list. */

@@ -8,6 +8,7 @@ import {
   VEHICLE_CLASSES,
   getAirport,
 } from "./config";
+import { today } from "./driver-application";
 
 export const OTHER_ZONE = "other";
 
@@ -172,6 +173,24 @@ export const signupSchema = z.object({
   phone: customerSchema.shape.phone,
   licenseNumber: z.string().trim().max(60).optional().default(""),
   password: newPassword,
+});
+
+const expiryDate = z
+  .string()
+  .refine((v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)), "Enter the expiration date")
+  .refine((v) => v >= today(), "This has expired. Upload a current one.");
+
+export const driverDetailsSchema = z.object({
+  licenseExpires: expiryDate,
+  insurer: z.string().trim().min(2, "Enter the insurance company").max(120),
+  policyNumber: z.string().trim().min(2, "Enter the policy number").max(60),
+  insuranceExpires: expiryDate,
+  carMakeModel: z.string().trim().min(2, "Enter the make and model").max(120),
+  carYear: z.coerce.number().int().min(1990, "Enter the car's model year").max(2100, "Enter the car's model year"),
+  carColor: z.string().trim().min(2, "Enter the color").max(40),
+  plateNumber: z.string().trim().toUpperCase().min(2, "Enter the plate number").max(15),
+  seats: z.coerce.number().int().min(2, "Enter the seats, including the driver").max(60),
+  registrationExpires: expiryDate,
 });
 
 export const loginSchema = z.object({
