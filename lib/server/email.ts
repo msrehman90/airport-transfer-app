@@ -47,7 +47,7 @@ export async function sendEmail(message: EmailMessage): Promise<{ sent: boolean;
   }
 }
 
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -132,15 +132,7 @@ export async function sendConfirmationEmail(b: Booking, lineItems: QuoteLineItem
     b.finalFare ?? b.estimatedFare,
     POLICY,
   );
-  await Promise.all([
-    sendEmail({ to: b.customerEmail, subject: `Booking confirmed — ${b.bookingRef}`, html, text }),
-    sendEmail({
-      to: serverEnv.dispatchEmail(),
-      subject: `New booking ${b.bookingRef} — ${formatDateTime(b.scheduledPickupAt)}`,
-      html,
-      text,
-    }),
-  ]);
+  await sendEmail({ to: b.customerEmail, subject: `Booking confirmed — ${b.bookingRef}`, html, text });
 }
 
 export async function sendCancellationEmail(b: Booking, refundAmount: number, reason: string) {
@@ -153,15 +145,13 @@ export async function sendCancellationEmail(b: Booking, refundAmount: number, re
     refundAmount,
     "We hope to drive you again soon.",
   );
-  await Promise.all([
-    sendEmail({ to: b.customerEmail, subject: `Booking cancelled — ${b.bookingRef}`, html, text }),
-    sendEmail({ to: serverEnv.dispatchEmail(), subject: `CANCELLED ${b.bookingRef}`, html, text }),
-  ]);
+  await sendEmail({ to: b.customerEmail, subject: `Booking cancelled — ${b.bookingRef}`, html, text });
 }
 
+/** Tells the driver. Dispatch is told through lib/server/alerts.ts. */
 export async function sendFlightAlertEmail(
   b: Booking,
-  driverEmail: string | null,
+  driverEmail: string,
   flightStatus: string,
   newPickupIso: string,
 ) {
@@ -174,6 +164,5 @@ export async function sendFlightAlertEmail(
     `Pickup: ${b.pickupAddress}`,
   ].join("\n");
   const html = `<pre style="font-family:Arial,sans-serif;font-size:14px">${escapeHtml(text)}</pre>`;
-  const recipients = [serverEnv.dispatchEmail(), ...(driverEmail ? [driverEmail] : [])];
-  return sendEmail({ to: recipients, subject, html, text });
+  return sendEmail({ to: driverEmail, subject, html, text });
 }

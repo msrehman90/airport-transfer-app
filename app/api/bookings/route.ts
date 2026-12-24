@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { serverEnv } from "@/lib/env";
 import { withinLimit } from "@/lib/server/accounts";
+import { alertNewBooking } from "@/lib/server/alerts";
 import { clientIp } from "@/lib/server/auth";
 import { buildBooking, publicBooking } from "@/lib/server/bookings";
 import { sendQuoteEmail } from "@/lib/server/email";
@@ -41,6 +43,9 @@ export async function POST(request: Request) {
     let emailed = false;
     if (input.mode === "quote") {
       emailed = (await sendQuoteEmail(saved, quote.lineItems)).sent;
+    } else if (!serverEnv.stripeReady()) {
+      // With card payments on, the alert goes out once the booking is paid.
+      alertNewBooking(saved);
     }
     return NextResponse.json({ booking: publicBooking(saved), quote, emailed, demo: false }, { status: 201 });
   } catch (err) {

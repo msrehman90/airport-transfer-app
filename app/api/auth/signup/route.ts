@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requestAccount, withinLimit } from "@/lib/server/accounts";
+import { alertAccountRequest } from "@/lib/server/alerts";
 import { clientIp, sameOrigin } from "@/lib/server/auth";
 import { databaseReady } from "@/lib/server/db";
 import { handleRouteError, jsonError, readJson } from "@/lib/server/http";
@@ -19,7 +20,8 @@ export async function POST(request: Request) {
   try {
     const input = signupSchema.parse(body);
     if (!(await withinLimit(`signup:${clientIp(request)}`, 5, 60))) return jsonError("Too many requests. Try again in an hour.", 429);
-    await requestAccount({ ...input, licenseNumber: input.licenseNumber || null });
+    const account = { ...input, licenseNumber: input.licenseNumber || null };
+    if (await requestAccount(account)) alertAccountRequest(account);
     return NextResponse.json({ ok: true }, { status: 202 });
   } catch (err) {
     return handleRouteError(err);

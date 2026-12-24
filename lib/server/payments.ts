@@ -1,6 +1,7 @@
 import "server-only";
 import { CHILD_SEAT_FEE, MEET_AND_GREET_FEE, SERVICE_TYPE_LABELS } from "../config";
 import type { Booking, BookingView, QuoteLineItem } from "../types";
+import { alertNewBooking } from "./alerts";
 import { sendConfirmationEmail } from "./email";
 import { updateBooking } from "./repo";
 
@@ -32,6 +33,7 @@ export async function markBookingPaid(
     isQuote: false,
     ...(paymentIntentId ? { stripePaymentIntentId: paymentIntentId } : {}),
   });
+  alertNewBooking(updated);
   await sendConfirmationEmail(updated, receiptLineItems(updated, amountPaid));
   return updated;
 }

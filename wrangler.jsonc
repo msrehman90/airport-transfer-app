@@ -9,6 +9,8 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "ridezuzu", "database_id": "ab749264-88be-49d8-a4fa-a3fb7d6901b4", "migrations_dir": "migrations" }
   ],
+  // Alerts to the business. Set DISPATCH_EMAIL (a verified destination address) in the dashboard.
+  "send_email": [{ "name": "EMAIL" }],
   "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "ridezuzu" }],
   // Cloudflare creates the DNS records and SSL certificates for these on deploy.
   "routes": [

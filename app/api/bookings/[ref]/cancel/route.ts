@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { evaluateCancellation } from "@/lib/policy";
 import { toCents } from "@/lib/pricing";
 import { publicBooking } from "@/lib/server/bookings";
+import { alertCancelled } from "@/lib/server/alerts";
 import { sendCancellationEmail } from "@/lib/server/email";
 import { databaseReady } from "@/lib/server/db";
 import { handleRouteError, jsonError, readJson } from "@/lib/server/http";
@@ -51,6 +52,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ref
       refundAmount,
       paymentStatus,
     });
+    alertCancelled(updated, refundAmount);
     await sendCancellationEmail(updated, refundAmount, decision.reason);
 
     return NextResponse.json({ booking: publicBooking(updated), refundAmount, message: decision.reason });

@@ -80,7 +80,8 @@ cp .env.example .env.local
 | `GEOAPIFY_API_KEY` | **Free** address suggestions and driving distances (3,000 credits/day, no credit card). Requires the "Powered by Geoapify · © OpenStreetMap" attribution, which the app shows |
 | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` (+ optional `GOOGLE_MAPS_SERVER_KEY`) | Address autocomplete (Places API New) and driving distances (Routes API). Without it, distances use OpenStreetMap |
 | `AIRLABS_API_KEY`, `CRON_SECRET` | Live flight status and the pickup-adjustment cron |
-| `RESEND_API_KEY`, `FROM_EMAIL`, `DISPATCH_EMAIL` | Quote, confirmation, cancellation and flight-alert emails (otherwise logged to the console) |
+| `DISPATCH_EMAIL` | Alerts to you: new bookings, cancellations, flight changes, and driver or staff requests. Sent free through the Cloudflare `EMAIL` binding, so the address must be verified under Email Routing → Destination addresses |
+| `RESEND_API_KEY`, `FROM_EMAIL` | Emails to customers and drivers: quotes, confirmations, cancellations and flight changes (otherwise logged to the console) |
 
 > Without Stripe, live bookings are saved as unpaid requests for dispatch to confirm.
 

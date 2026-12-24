@@ -42,7 +42,7 @@ export async function withinLimit(key: string, limit: number, windowMinutes: num
   return Number(row?.count ?? 0) <= limit;
 }
 
-/** Adds a pending account. An email that is already registered is left untouched. */
+/** Adds a pending account. Returns false, changing nothing, when the email is already registered. */
 export async function requestAccount(input: {
   email: string;
   password: string;
@@ -50,15 +50,16 @@ export async function requestAccount(input: {
   phone: string;
   licenseNumber: string | null;
   role: Exclude<AccountRole, "owner">;
-}): Promise<void> {
+}): Promise<boolean> {
   const passwordHash = await hashPassword(input.password);
-  await requireDb()
+  const { meta } = await requireDb()
     .prepare(
       `INSERT INTO accounts (id, email, password_hash, full_name, phone, license_number, role, status, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?) ON CONFLICT (email) DO NOTHING`,
     )
     .bind(randomUUID(), input.email, passwordHash, input.fullName, input.phone, input.licenseNumber, input.role, new Date().toISOString())
     .run();
+  return meta.changes > 0;
 }
 
 let decoyHash: Promise<string> | null = null;

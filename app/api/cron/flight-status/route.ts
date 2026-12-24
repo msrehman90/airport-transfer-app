@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { FLIGHT_ADJUST_THRESHOLD_MINUTES, FLIGHT_LOOKAHEAD_HOURS } from "@/lib/config";
 import { serverEnv } from "@/lib/env";
 import { safeEqual } from "@/lib/server/auth";
+import { alertFlightChange } from "@/lib/server/alerts";
 import { sendFlightAlertEmail } from "@/lib/server/email";
 import { computePickupAdjustment, getFlightStatus } from "@/lib/server/flights";
 import { databaseReady } from "@/lib/server/db";
@@ -55,12 +56,11 @@ export async function GET(request: Request) {
           ...(decision.adjustedPickupAt ? { adjustedPickupAt: decision.adjustedPickupAt } : {}),
         });
         const driver = booking.driverId ? await getDriver(booking.driverId) : null;
-        await sendFlightAlertEmail(
-          booking,
-          driver?.email ?? null,
-          decision.flightStatus,
-          decision.adjustedPickupAt ?? booking.scheduledPickupAt,
-        );
+        const newPickup = decision.adjustedPickupAt ?? booking.scheduledPickupAt;
+        await Promise.all([
+          alertFlightChange(booking, decision.flightStatus, newPickup),
+          driver?.email ? sendFlightAlertEmail(booking, driver.email, decision.flightStatus, newPickup) : null,
+        ]);
         alerted = true;
       } else {
         await markFlightChecked(booking.id, statusChanged ? { flightStatus: decision.flightStatus } : {});
